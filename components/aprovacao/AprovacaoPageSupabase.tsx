@@ -1,5 +1,7 @@
 "use client";
 
+import { motivoBloqueioAprovacao } from "@/lib/aprovacao-regras";
+
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useFiltrosPersistidos } from "@/lib/supabase/use-filtros-persistidos";
 import type { FiltrosAprovacao } from "@/lib/supabase/use-filtros-persistidos";
@@ -165,6 +167,8 @@ export default function AprovacaoPageSupabase() {
   // Retira o grupo da fila imediatamente; cada gravação segue independente das demais.
   const handleAprovar = async (grupo: GrupoDespesa) => {
     if (!currentUser || aprovacoesEmAndamento.current.has(grupo.chave)) return;
+    const bloqueio = grupo.parcelas.map(p => motivoBloqueioAprovacao(currentUser, p.tecnico_id, profiles.find(u => u.id === p.tecnico_id)?.perfil)).find(Boolean);
+    if (bloqueio) { setFeedback({ type: "error", msg: bloqueio }); return; }
     const supabase = createClient();
     if (!supabase) { setFeedback({ type: "error", msg: "Supabase não disponível" }); return; }
 
@@ -534,7 +538,9 @@ export default function AprovacaoPageSupabase() {
                               </button>
                               <button
                                 onClick={() => handleAprovar(grupo)}
-                                className="flex flex-1 basis-0 min-w-0 items-center justify-center gap-1 px-1.5 py-2 sm:flex-none sm:basis-auto sm:gap-1.5 sm:px-3 sm:py-1.5 rounded-lg bg-success text-white text-xs sm:text-sm hover:bg-success/90 transition font-medium"
+                                disabled={!!motivoBloqueioAprovacao(currentUser, d.tecnico_id, funcionario?.perfil)}
+                                title={motivoBloqueioAprovacao(currentUser, d.tecnico_id, funcionario?.perfil) ?? undefined}
+                                className="flex flex-1 basis-0 min-w-0 items-center justify-center gap-1 px-1.5 py-2 sm:flex-none sm:basis-auto sm:gap-1.5 sm:px-3 sm:py-1.5 rounded-lg bg-success text-white text-xs sm:text-sm hover:bg-success/90 transition font-medium disabled:opacity-40 disabled:cursor-not-allowed"
                               >
                                 <CheckCircle className="hidden min-[380px]:block w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                                 <span className="min-w-0">{grupo.parcelado ? `Aprovar ${grupo.numeroParcelas} Parcelas` : "Aprovar"}</span>

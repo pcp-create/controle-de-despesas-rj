@@ -11,7 +11,7 @@ function setup() {
   let audits = 0;
   const setter = key => value => { states[key] = typeof value === 'function' ? value(states[key]) : value; };
   const ctx = {
-    currentUser: { id: 'gestor' }, aprovacoesEmAndamento: { current: new Set() },
+    profiles: [{id:'owner',perfil:'tecnico'}], motivoBloqueioAprovacao: () => null, currentUser: { id: 'gestor', perfil: 'gestor' }, aprovacoesEmAndamento: { current: new Set() },
     setAprovando: setter('pending'), setExpandedId: setter('expanded'), setFeedback: setter('feedback'),
     createClient: () => ({ from: () => ({ update: fields => ({ in: (_, ids) => ({ select: () => new Promise((resolve, reject) => requests.push({ fields, ids, resolve, reject })) }) }) }) }),
     mutate: async fn => { if (fn) states.rows = fn(states.rows); },

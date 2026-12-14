@@ -383,11 +383,10 @@ export const useAppStore = create<AppState>()(
         if (despesa.statusERP !== "Rascunho") return { ok: false, msg: "Despesa já foi enviada." };
 
         const tipo = get().tiposDespesa.find((t) => t.id === despesa.tipoDespesaId);
-        const dentroDoLimite = tipo?.limiteMaximo !== undefined && despesa.valor <= tipo.limiteMaximo;
 
-        // Se dentro do limite, pula aprovação do gestor
-        const newStatusAprovacao: ApprovalStatus = dentroDoLimite ? "AprovadoGestor" : "AguardandoGestor";
-        const newStatusERP: ERPStatus = dentroDoLimite ? "AprovadoGestorERPAtualizado" : "EnviadoAguardandoGestor";
+        // O envio sempre aguarda aprovação do gestor.
+        const newStatusAprovacao: ApprovalStatus = "AguardandoGestor";
+        const newStatusERP: ERPStatus = "EnviadoAguardandoGestor";
 
         const erpPayload = {
           id: despesa.id,
@@ -398,7 +397,7 @@ export const useAppStore = create<AppState>()(
           documento: despesa.documento,
           observacao: despesa.observacao,
           statusAprovacao: newStatusAprovacao,
-          status: dentroDoLimite ? "Aprovado" : "Pendente",
+          status: "Pendente",
           dataEnvio: now,
         };
 
@@ -414,7 +413,7 @@ export const useAppStore = create<AppState>()(
                   erpResposta: JSON.stringify({ success: true, id: `ERP-${Date.now()}`, message: "Enviado com sucesso" }),
                   dataEnvio: now,
                   dataAtualizacao: now,
-                  ...(dentroDoLimite ? { dataAprovacao: now, gestorAprovadorId: "sistema" } : {}),
+                  dataAprovacao: undefined, gestorAprovadorId: undefined,
                 }
               : d
           ),
@@ -422,16 +421,14 @@ export const useAppStore = create<AppState>()(
 
         get().addAuditoria({
           usuarioId: despesa.tecnicoId,
-          acao: dentroDoLimite ? "Despesa enviada (aprovação automática)" : "Despesa enviada para aprovação",
+          acao: "Despesa enviada para aprovação",
           entidade: "Despesa",
           entidadeId: id,
-          detalhes: dentroDoLimite
-            ? `Despesa ${despesa.numeroOS} no valor de R$ ${despesa.valor.toFixed(2)} foi enviada e aprovada automaticamente (dentro do limite de R$ ${tipo?.limiteMaximo?.toFixed(2)}).`
-            : `Despesa ${despesa.numeroOS} no valor de R$ ${despesa.valor.toFixed(2)} foi enviada e aguarda aprovação do gestor.`,
+          detalhes: `Despesa ${despesa.numeroOS} enviada e aguardando aprovação do gestor.`,
           data: now,
         });
 
-        return { ok: true, msg: dentroDoLimite ? "Despesa enviada e aprovada automaticamente!" : "Despesa enviada para aprovação do gestor." };
+        return { ok: true, msg: "Despesa enviada para aprovação do gestor." };
       },
 
       updateDespesaStatus: (id, statusAprovacao, statusERP, extras) => {

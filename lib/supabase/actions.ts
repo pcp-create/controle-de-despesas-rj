@@ -394,6 +394,9 @@ export async function enviarDespesa(id: string) {
 
 export async function aprovarDespesa(id: string, gestorId: string) {
   const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { error: "Não autenticado" };
+  gestorId = user.id;
   const now = new Date().toISOString();
 
   const { data, error } = await supabase

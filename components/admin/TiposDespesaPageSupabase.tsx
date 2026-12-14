@@ -450,7 +450,7 @@ export default function TiposDespesaPageSupabase() {
                 disabled={loading}
               />
               <p className="text-xs text-muted-foreground">
-                Acima deste número por dia, irá para aprovação mesmo dentro do valor limite.
+                Todas as despesas exigem aprovação, independentemente do valor ou da quantidade diária.
               </p>
             </div>
             <div className="flex flex-col gap-1.5">

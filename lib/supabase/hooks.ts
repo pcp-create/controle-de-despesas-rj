@@ -1,6 +1,6 @@
 "use client";
 
-import { totalDasParcelas, valorParaLimite } from "@/lib/despesa-valores";
+import { motivoBloqueioAprovacao } from "@/lib/aprovacao-regras";
 import { readAllPages } from "@/lib/supabase/paginate";
 import useSWR, { mutate as swrMutate } from "swr";
 import { createClient } from "@/lib/supabase/client";
@@ -841,8 +841,6 @@ export function useDespesas(userId?: string, perfil?: string) {
       .single();
 
     if (erroDespesa || !despesaData) return { ok: false, msg: "Não foi possível consultar a despesa para verificar os limites." };
-    const tipoDespesa = despesaData.tipo_despesa as TipoDespesa | null;
-    let valor = Number(despesaData.valor);
     if (despesaData.grupo_parcela_id) {
       try {
         const parcelas = await readAllPages<{ valor: number }>((from, to) => supabase
@@ -850,60 +848,23 @@ export function useDespesas(userId?: string, perfil?: string) {
           .eq("grupo_parcela_id", despesaData.grupo_parcela_id)
           .order("id").range(from, to));
         if (parcelas.length !== despesaData.numero_parcelas) return { ok: false, msg: "Grupo de parcelas incompleto. Confira o lançamento antes de enviar." };
-        valor = totalDasParcelas(parcelas);
       } catch { return { ok: false, msg: "Não foi possível consultar o total das parcelas. Tente novamente." }; }
     } else if (despesaData.parcelado && despesaData.numero_parcelas > 1) {
       return { ok: false, msg: "Despesa parcelada sem grupo. Confira o lançamento antes de enviar." };
     }
-    const limite = tipoDespesa?.limite_maximo;
-    // O limite considera a despesa inteira, nunca o valor de uma parcela isolada.
-    const valorParaComparacao = valorParaLimite(valor, !!tipoDespesa?.calcula_diarias, despesaData.numero_diarias);
-
-    const dentroDoValorLimite = limite !== null && limite !== undefined && valorParaComparacao <= limite;
-
-    // Verificar limite de ocorrências diárias
-    let dentroDoLimiteDiario = true;
-    if (dentroDoValorLimite && tipoDespesa?.limite_ocorrencias_diarias) {
-      const dataDespesa = despesaData?.data_despesa as string;
-      const inicioDia = dataDespesa.split("T")[0] + "T00:00:00.000Z";
-      const fimDia    = dataDespesa.split("T")[0] + "T23:59:59.999Z";
-
-      const { count } = await supabase
-        .from("despesas")
-        .select("id", { count: "exact", head: true })
-        .eq("tecnico_id", despesaData?.tecnico_id)
-        .eq("tipo_despesa_id", despesaData?.tipo_despesa_id)
-        .eq("status_aprovacao", "AprovadoGestor")
-        .gte("data_despesa", inicioDia)
-        .lte("data_despesa", fimDia)
-        .neq("id", id);
-
-      const ocorrenciasHoje = count ?? 0;
-      dentroDoLimiteDiario = ocorrenciasHoje < tipoDespesa.limite_ocorrencias_diarias;
-    }
-
-    const aprovacaoAutomatica = dentroDoValorLimite && dentroDoLimiteDiario;
-
     const now = new Date().toISOString();
 
-    // Esta etapa é apenas o envio da despesa para aprovação (do gestor ou
-    // automática por estar dentro do limite). O ERP ID real só é atribuído
-    // mais adiante, pela integração de fato com o ERP M8 (erp_status
-    // passando de "pendente" para "integrado"). Nenhum campo de ERP
-    // (erp_id / erp_payload / erp_resposta) deve ser tocado aqui.
+    // Todo envio exige aprovação humana, independentemente dos limites.
     const updateData: Record<string, unknown> = {
-      status_erp: aprovacaoAutomatica ? "AprovadoGestorERPAtualizado" : "EnviadoAguardandoGestor",
-      status_aprovacao: aprovacaoAutomatica ? "AprovadoGestor" : "AguardandoGestor",
+      status_erp: "EnviadoAguardandoGestor",
+      status_aprovacao: "AguardandoGestor",
+      data_aprovacao: null,
+      gestor_aprovador_id: null,
       data_envio: now,
       updated_at: now,
       // Limpa o motivo de reprovação ao reenviar — o aviso não deve aparecer novamente
       justificativa_reprovacao: null,
     };
-
-    if (aprovacaoAutomatica) {
-      updateData.data_aprovacao = now;
-      updateData.gestor_aprovador_id = null;
-    }
 
     // Se a despesa pertence a um grupo de parcelas, atualiza TODAS as parcelas do grupo
     const grupoParcelaId = despesaData?.grupo_parcela_id;
@@ -926,25 +887,18 @@ export function useDespesas(userId?: string, perfil?: string) {
     if (updateError) return { ok: false, msg: updateError.message };
     mutate();
 
-    if (aprovacaoAutomatica) {
-      if (tipoDespesa?.calcula_diarias && despesaData?.numero_diarias) {
-        return { ok: true, msg: `Despesa aprovada automaticamente — ${despesaData.numero_diarias} diária(s) dentro do limite!` };
-      }
-      return { ok: true, msg: "Despesa enviada e aprovada automaticamente (dentro do limite)!" };
-    }
-    if (dentroDoValorLimite && !dentroDoLimiteDiario) {
-      return { ok: true, msg: "Despesa enviada para aprovação — limite diário de ocorrências atingido." };
-    }
-    if (tipoDespesa?.calcula_diarias && !dentroDoValorLimite) {
-      return { ok: true, msg: "Despesa enviada para aprovação — valor por diária acima do limite." };
-    }
-    return { ok: true, msg: "Despesa enviada com sucesso!" };
+    return { ok: true, msg: "Despesa enviada para aprovação do gestor." };
   };
 
   const aprovarDespesa = async (id: string) => {
     const supabase = getSupabase();
     if (!profile) return { error: "Não autenticado" };
     if (!supabase) return { error: "Supabase não disponível" };
+
+    const { data: alvo } = await supabase.from("despesas").select("tecnico_id").eq("id", id).single();
+    const { data: criador } = alvo ? await supabase.from("profiles").select("perfil").eq("id", alvo.tecnico_id).single() : { data: null };
+    const bloqueio = motivoBloqueioAprovacao(profile, alvo?.tecnico_id, criador?.perfil);
+    if (bloqueio) return { error: bloqueio };
 
     const { error } = await supabase
       .from("despesas")

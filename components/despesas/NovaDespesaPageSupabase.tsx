@@ -916,7 +916,7 @@ export default function NovaDespesaPageSupabase({ onBack, editDespesa, onSalvarI
                       {tipoSelecionado.limite_maximo === 0
                         ? "Este tipo exige justificativa para qualquer valor — será enviado para aprovação do gestor."
                         : statusLimite === "ok"
-                          ? `Valor por diária (${formatCurrency(valorPorDiaria)}) dentro do limite de ${formatCurrency(tipoSelecionado.limite_maximo)} — aprovação automática.`
+                          ? `Valor por diária (${formatCurrency(valorPorDiaria)}) dentro do limite de ${formatCurrency(tipoSelecionado.limite_maximo)} — será enviada para aprovação.`
                           : `Valor por diária (${formatCurrency(valorPorDiaria)}) excede o limite de ${formatCurrency(tipoSelecionado.limite_maximo)} — será enviado para aprovação do gestor.`}
                     </span>
                   </div>
@@ -1261,7 +1261,7 @@ export default function NovaDespesaPageSupabase({ onBack, editDespesa, onSalvarI
             )}
             <span>
               {tipoSelecionado.limite_maximo === 0 && "Esta categoria não possui limite definido — qualquer valor será enviado para aprovação do gestor."}
-              {tipoSelecionado.limite_maximo !== 0 && statusLimite === "ok" && `Valor dentro do limite de ${formatCurrency(tipoSelecionado.limite_maximo)} — aprovação automática.`}
+              {tipoSelecionado.limite_maximo !== 0 && statusLimite === "ok" && `Valor dentro do limite de ${formatCurrency(tipoSelecionado.limite_maximo)} — será enviada para aprovação.`}
               {tipoSelecionado.limite_maximo !== 0 && statusLimite === "excede" && `Valor excede o limite de ${formatCurrency(tipoSelecionado.limite_maximo)} — será enviado para aprovação do gestor.`}
               {tipoSelecionado.limite_maximo !== 0 && !statusLimite && <>Limite máximo: {formatCurrency(tipoSelecionado.limite_maximo)}</>}
             </span>
