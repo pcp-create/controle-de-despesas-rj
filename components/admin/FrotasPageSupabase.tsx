@@ -422,6 +422,12 @@ export default function FrotasPageSupabase() {
       .sort((a, b) => new Date(b.data_despesa).getTime() - new Date(a.data_despesa).getTime());
   }, [despesas, modalAbastecimentosFrota, periodoEfetivo?.ini, periodoEfetivo?.fim]);
 
+  const resumoAbastecimentos = useMemo(() => {
+    const litros = abastecimentosDaFrota.reduce((total, d) => total + (Number(d.litros_abastecidos) || 0), 0);
+    const valor = abastecimentosDaFrota.reduce((total, d) => total + (Number(d.valor) || 0), 0);
+    return { litros, valor, mediaLitro: litros > 0 ? valor / litros : null };
+  }, [abastecimentosDaFrota]);
+
   async function handleTratarAlerta() {
     if (!modalTratarFrota || !justificativaAlerta.trim()) return;
     setTratandoAlerta(true);
@@ -1806,6 +1812,21 @@ export default function FrotasPageSupabase() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 pt-4 flex flex-col gap-3">
+              <dl className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-3 rounded-lg border border-primary/15 bg-primary/5 p-3">
+                <div className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">Total abastecido</dt>
+                  <dd className="mt-1 text-base font-semibold text-foreground break-words">{resumoAbastecimentos.litros.toLocaleString("pt-BR", { maximumFractionDigits: 3 })} L</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">Total em reais</dt>
+                  <dd className="mt-1 text-base font-semibold text-foreground break-words">{formatCurrency(resumoAbastecimentos.valor)}</dd>
+                </div>
+                <div className="min-w-0 min-[400px]:col-span-2">
+                  <dt className="text-xs text-muted-foreground">Valor médio por litro</dt>
+                  <dd className="mt-1 text-base font-semibold text-foreground">{resumoAbastecimentos.mediaLitro === null ? "—" : `${formatCurrency(resumoAbastecimentos.mediaLitro)}/L`}</dd>
+                  <p className="mt-1 text-[11px] text-muted-foreground">Total em reais ÷ total de litros dos abastecimentos listados.</p>
+                </div>
+              </dl>
               {abastecimentosDaFrota.length === 0 ? (
                 <p className="text-sm text-muted-foreground italic text-center py-8">
                   Nenhum abastecimento registrado para este veículo.
