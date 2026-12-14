@@ -24,3 +24,16 @@ test('fuel and KM from other fleets and outside selected days are excluded',()=>
 test('missing reference never auto-calibrates from incomplete logs',()=>{
  const x=mod.calcularEstimativaVeiculo({...opts,frotaKmMedia:null});assert.equal(x.dadosSuficientes,false);assert.equal(x.mediaUsada,0);
 });
+test('period comparison ignores historical and registered balance while preserving separate ledger',()=>{
+ const base=mod.calcularEstimativaVeiculo(opts);
+ const high=mod.calcularEstimativaVeiculo({...opts,frotaSaldoInicialCombustivel:800});
+ assert.equal(base.kmEstimado,200);assert.equal(base.percentual,50);
+ assert.equal(high.kmEstimado,base.kmEstimado);assert.equal(high.percentual,base.percentual);
+ assert.notEqual(high.saldoInicial,base.saldoInicial);
+ const noFuel=mod.calcularEstimativaVeiculo({...opts,todasDespesas:[fuel('2026-11-01',800)]});
+ assert.equal(noFuel.kmEstimado,0);assert.equal(noFuel.percentual,null);
+});
+test('RLH6B40 example yields 89 percent instead of carrying the previous balance',()=>{
+ const x=mod.calcularEstimativaVeiculo({...opts,frotaKmMedia:12,frotaSaldoInicialCombustivel:781.5,todasDespesas:[fuel('2026-12-02',198.4)],todosRegistrosKm:[trip('2026-12-03T18:00:00Z',2125)]});
+ assert.equal(x.percentual,89);assert.equal(x.kmEstimado,2381);assert.equal(x.kmApontado,2125);
+});

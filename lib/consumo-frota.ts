@@ -272,7 +272,7 @@ export interface EstimativaVeiculoResult {
   litrosPeriodo: number;
   /** saldoInicial + litrosPeriodo */
   combustivelDisponivel: number;
-  /** combustivelDisponivel × mediaUsada */
+  /** litrosPeriodo × mediaUsada; saldo anterior não participa da comparação */
   kmEstimado: number;
   /** Soma de km percorridos nos apontamentos finalizados dentro do período */
   kmApontado: number;
@@ -420,9 +420,9 @@ export function calcularEstimativaVeiculo(opts: EstimativaVeiculoOpts): Estimati
     })
     .reduce((s, d) => s + (d.litros_abastecidos as number), 0);
 
-  // 4. Combustível disponível e KM estimado
+  // 4. Saldo para conferência; estimativa do período usa somente abastecimentos.
   const combustivelDisponivel = saldoInicial + litrosPeriodo;
-  const kmEstimado = combustivelDisponivel * mediaUsada;
+  const kmEstimado = litrosPeriodo * mediaUsada;
 
   // 5. KM apontado no per��odo (filtra por usuário se especificado)
   const kmApontado = todosRegistrosKm

@@ -977,20 +977,15 @@ export default function FrotasPageSupabase() {
                   </div>
 
                   <p className="text-[10px] text-muted-foreground">
-                    Saldo teórico, não medido no tanque. Apontamentos ausentes podem superestimá-lo.
+                    Percentual = KM apontado ÷ (litros abastecidos no período × consumo de referência). O saldo anterior não entra nesta conta.
                     {!est?.dadosSuficientes && " Cadastre o consumo de referência para calcular a estimativa."}
                     {est && (est.saldoInicial < 0 || est.saldoFinal < 0) && " Saldo negativo: confira abastecimentos e quilômetros registrados."}
                   </p>
 
-                  {/* Grade fixa 2×4 — sempre os mesmos campos nas mesmas posições */}
+                  {/* Indicadores do período — sempre os mesmos campos nas mesmas posições */}
                   <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[10px]">
                     {/* Col 1 */}
-                    <div className="flex flex-col gap-0.5">
-                      <span className="text-muted-foreground">Saldo inicial teórico</span>
-                      <span className="font-medium text-foreground">
-                        {hasActivity && est?.dadosSuficientes ? `${est.saldoInicial.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} L` : "—"}
-                      </span>
-                    </div>
+
                     {/* Col 2 */}
                     <div className="flex flex-col gap-0.5">
                       <span className="text-muted-foreground">Litros abastecidos</span>
@@ -1025,12 +1020,7 @@ export default function FrotasPageSupabase() {
                       </span>
                     </div>
                     {/* Col 2 */}
-                    <div className="flex flex-col gap-0.5">
-                      <span className="text-muted-foreground">Saldo final teórico</span>
-                      <span className="font-medium text-foreground">
-                        {hasActivity && est?.dadosSuficientes ? `${est.saldoFinal.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} L` : "—"}
-                      </span>
-                    </div>
+
                     {/* Col 1 — valor cadastrado manualmente, nunca misturado com o real */}
                     <div className="flex flex-col gap-0.5">
                       <span className="text-muted-foreground" title="Valor cadastrado manualmente no veículo, usado apenas como estimativa quando não há histórico suficiente">
@@ -1048,6 +1038,14 @@ export default function FrotasPageSupabase() {
                           ? `${kmLRealApontado.toFixed(1).replace(".", ",")} km/L`
                           : "Sem histórico suficiente"}
                       </span>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-border pt-2 text-[10px] text-muted-foreground">
+                    <p>Saldos teóricos — apenas para conferência, não medidos no tanque.</p>
+                    <div className="grid grid-cols-2 gap-4 mt-1">
+                      <span>Inicial: {est?.dadosSuficientes ? `${est.saldoInicial.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} L` : "—"}</span>
+                      <span>Final: {est?.dadosSuficientes ? `${est.saldoFinal.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} L` : "—"}</span>
                     </div>
                   </div>
 

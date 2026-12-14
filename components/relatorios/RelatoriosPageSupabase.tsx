@@ -2399,14 +2399,14 @@ export default function RelatoriosPageSupabase() {
             <div>
               <h3 className="text-sm font-semibold text-foreground">Estimativa KM vs Apontado por Funcionário</h3>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Considera saldo estimado de combustível do período anterior + abastecimentos do período.
+                Compara KM apontado com litros abastecidos no período × consumo de referência. Os saldos teóricos são apenas para conferência.
                 A estimativa é calculada por veículo e agregada por funcionário.
               </p>
             </div>
             <div className="flex items-center gap-4 shrink-0">
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span className="w-3 h-3 rounded-sm bg-muted-foreground/20 inline-block" />
-                KM disponível estimado
+                KM estimado no período
               </span>
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span className="w-3 h-3 rounded-sm bg-primary inline-block" />
@@ -2478,7 +2478,7 @@ export default function RelatoriosPageSupabase() {
                       <span className="text-xs font-semibold text-foreground">{item.totalLitros.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} L</span>
                     </div>
                     <div className="bg-muted/30 rounded-lg px-3 py-2 flex flex-col gap-0.5">
-                      <span className="text-[10px] text-muted-foreground">KM estimado disponível</span>
+                      <span className="text-[10px] text-muted-foreground">KM estimado no período</span>
                       <span className="text-xs font-semibold text-foreground">{item.kmEstimado.toLocaleString("pt-BR")} km</span>
                     </div>
                     <div className="bg-muted/30 rounded-lg px-3 py-2 flex flex-col gap-0.5">
