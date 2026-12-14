@@ -1,3 +1,5 @@
+import { readAllPages } from "@/lib/supabase/paginate";
+import { createClient as createSessionClient } from "@/lib/supabase/server";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
@@ -8,6 +10,11 @@ const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 // GET - busca todos os registros de controle_km usando service key (ignora RLS)
 export async function GET() {
+  const session = await createSessionClient();
+  const { data: { user } } = await session.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+  const { data: profile } = await session.from("profiles").select("perfil,ativo").eq("id", user.id).single();
+  if (!profile?.ativo || !['gestor', 'administrador', 'financeiro'].includes(profile.perfil)) return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
   if (!supabaseServiceKey) {
     return NextResponse.json(
       { error: "Configuração do servidor incompleta" },
@@ -19,16 +26,13 @@ export async function GET() {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  const { data, error } = await admin
-    .from("controle_km")
-    .select("*")
-    .order("data_inicio", { ascending: false });
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  try {
+    const data = await readAllPages((from, to) => admin.from("controle_km").select("*")
+      .order("data_inicio", { ascending: false }).order("id").range(from, to));
+    return NextResponse.json({ data });
+  } catch {
+    return NextResponse.json({ error: "Não foi possível carregar o histórico completo de quilômetros." }, { status: 500 });
   }
-
-  return NextResponse.json({ data });
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

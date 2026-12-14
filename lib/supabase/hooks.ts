@@ -1449,13 +1449,12 @@ async function fetchControleKm(userId?: string) {
 
   const supabase = getSupabase();
   if (!supabase) return [];
-  let query = supabase
-    .from("controle_km")
-    .select("*")
-    .order("data_inicio", { ascending: false });
-  if (userId) query = query.eq("usuario_id", userId);
-  const { data } = await query;
-  return data || [];
+  return readAllPages<ControleKm>((from, to) => {
+    let query = supabase.from("controle_km").select("*")
+      .order("data_inicio", { ascending: false }).order("id").range(from, to);
+    if (userId) query = query.eq("usuario_id", userId);
+    return query;
+  });
 }
 
 /**

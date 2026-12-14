@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, Fragment } from "react";
 import { mutate as swrMutate } from "swr";
 import { useFrotas, useDespesas, useControleKm, useProfiles, type Frota, type ControleKm, type Despesa } from "@/lib/supabase/hooks";
 import { useAppStore } from "@/lib/store";
-import { calcularEstimativaVeiculo, calcularConsumoRealVeiculo, persistirAlertasConsumo, isAbastecimento, type EstimativaVeiculoResult } from "@/lib/consumo-frota";
+import { diaApontamentoFrota, dentroPeriodoFrota, calcularEstimativaVeiculo, calcularConsumoRealVeiculo, persistirAlertasConsumo, isAbastecimento, type EstimativaVeiculoResult } from "@/lib/consumo-frota";
 import { formatCurrency } from "@/lib/helpers";
 import { registrarAuditoria } from "@/lib/supabase/audit";
 import {
@@ -96,6 +96,7 @@ export default function FrotasPageSupabase() {
   };
 
   const aplicarPeriodo = () => {
+    if (!draftIni || !draftFim || draftIni > draftFim) return;
     setPeriodoFrotaIni(draftIni);
     setPeriodoFrotaFim(draftFim);
   };
@@ -180,11 +181,11 @@ export default function FrotasPageSupabase() {
   const apontamentosDaFrota = useMemo(() => {
     if (!modalApontamentosFrota) return [];
     return apontamentosKm
-      .filter((a: ControleKm) => a.frota_id === modalApontamentosFrota.id)
+      .filter((a: ControleKm) => a.frota_id === modalApontamentosFrota.id && dentroPeriodoFrota(diaApontamentoFrota(a), periodoEfetivo?.ini, periodoEfetivo?.fim))
       .sort((a, b) => new Date(b.data_inicio).getTime() - new Date(a.data_inicio).getTime());
-  }, [apontamentosKm, modalApontamentosFrota]);
+  }, [apontamentosKm, modalApontamentosFrota, periodoEfetivo?.ini, periodoEfetivo?.fim]);
 
-  // Indicadores de conferência sobre TODO o histórico do veículo (sem filtro de período).
+  // Indicadores de conferência sobre os apontamentos do período selecionado.
   const indicadoresApontamentos = useMemo(() => {
     const finalizados = apontamentosDaFrota.filter((a) => a.status === "finalizado" && a.km_final != null);
     const kmTotalPercorrido = finalizados.reduce(
@@ -293,7 +294,7 @@ export default function FrotasPageSupabase() {
   // card ("⚠ N"): soma das lacunas de KM entre apontamentos (cada lacuna conta
   // como 1 ocorrência, independente da quantidade de km) + 1 se houver alerta de
   // consumo ativo. Calculado sobre TODO o histórico do veículo (sem filtro de
-  // período), assim como os indicadores do modal de histórico.
+  // período). Alertas persistidos continuam históricos; os modais seguem o filtro.
   const ocorrenciasPorFrota = useMemo(() => {
     const apontamentosPorFrotaId = new Map<string, ControleKm[]>();
     for (const a of apontamentosKm) {
@@ -417,9 +418,9 @@ export default function FrotasPageSupabase() {
   const abastecimentosDaFrota = useMemo(() => {
     if (!modalAbastecimentosFrota) return [];
     return despesas
-      .filter((d: Despesa) => d.frota_id === modalAbastecimentosFrota.id && isAbastecimento(d))
+      .filter((d: Despesa) => d.frota_id === modalAbastecimentosFrota.id && isAbastecimento(d) && dentroPeriodoFrota(d.data_despesa, periodoEfetivo?.ini, periodoEfetivo?.fim))
       .sort((a, b) => new Date(b.data_despesa).getTime() - new Date(a.data_despesa).getTime());
-  }, [despesas, modalAbastecimentosFrota]);
+  }, [despesas, modalAbastecimentosFrota, periodoEfetivo?.ini, periodoEfetivo?.fim]);
 
   async function handleTratarAlerta() {
     if (!modalTratarFrota || !justificativaAlerta.trim()) return;
@@ -735,7 +736,7 @@ export default function FrotasPageSupabase() {
             />
             <button
               onClick={aplicarPeriodo}
-              disabled={!draftIni || !draftFim}
+              disabled={!draftIni || !draftFim || draftIni > draftFim}
               className="px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition"
             >
               Aplicar período
@@ -975,13 +976,19 @@ export default function FrotasPageSupabase() {
                     )}
                   </div>
 
+                  <p className="text-[10px] text-muted-foreground">
+                    Saldo teórico, não medido no tanque. Apontamentos ausentes podem superestimá-lo.
+                    {!est?.dadosSuficientes && " Cadastre o consumo de referência para calcular a estimativa."}
+                    {est && (est.saldoInicial < 0 || est.saldoFinal < 0) && " Saldo negativo: confira abastecimentos e quilômetros registrados."}
+                  </p>
+
                   {/* Grade fixa 2×4 — sempre os mesmos campos nas mesmas posições */}
                   <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[10px]">
                     {/* Col 1 */}
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-muted-foreground">Saldo inicial estimado</span>
+                      <span className="text-muted-foreground">Saldo inicial teórico</span>
                       <span className="font-medium text-foreground">
-                        {hasActivity && est ? `${est.saldoInicial.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} L` : "—"}
+                        {hasActivity && est?.dadosSuficientes ? `${est.saldoInicial.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} L` : "—"}
                       </span>
                     </div>
                     {/* Col 2 */}
@@ -1019,9 +1026,9 @@ export default function FrotasPageSupabase() {
                     </div>
                     {/* Col 2 */}
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-muted-foreground">Saldo final estimado</span>
+                      <span className="text-muted-foreground">Saldo final teórico</span>
                       <span className="font-medium text-foreground">
-                        {hasActivity && est ? `${est.saldoFinal.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} L` : "—"}
+                        {hasActivity && est?.dadosSuficientes ? `${est.saldoFinal.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} L` : "—"}
                       </span>
                     </div>
                     {/* Col 1 — valor cadastrado manualmente, nunca misturado com o real */}
@@ -1433,6 +1440,7 @@ export default function FrotasPageSupabase() {
                 </h2>
                 <p className="text-sm text-muted-foreground">
                   {modalApontamentosFrota.placa} — {modalApontamentosFrota.modelo}
+                  <span className="block text-xs">{periodoEfetivo ? `${periodoEfetivo.ini.split('-').reverse().join('/')} a ${periodoEfetivo.fim.split('-').reverse().join('/')}` : 'Todo o histórico'}</span>
                 </p>
               </div>
               <button
@@ -1788,6 +1796,7 @@ export default function FrotasPageSupabase() {
                 </h2>
                 <p className="text-sm text-muted-foreground">
                   {modalAbastecimentosFrota.placa} — {modalAbastecimentosFrota.modelo}
+                  <span className="block text-xs">{periodoEfetivo ? `${periodoEfetivo.ini.split('-').reverse().join('/')} a ${periodoEfetivo.fim.split('-').reverse().join('/')}` : 'Todo o histórico'}</span>
                 </p>
               </div>
               <button

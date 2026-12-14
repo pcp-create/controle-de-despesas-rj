@@ -243,7 +243,7 @@ export interface EstimativaVeiculoOpts {
   periodoIni: string;
   /** YYYY-MM-DD — fim do período (inclusive) */
   periodoFim: string;
-  /** Média km/L cadastrada na frota (fallback quando não há histórico) */
+  /** Média km/L de referência cadastrada na frota */
   frotaKmMedia: number | null;
   /** Saldo de combustível (litros) cadastrado na frota, existente antes do
    *  primeiro abastecimento registrado no sistema (seed do saldo inicial) */
@@ -260,11 +260,11 @@ export interface EstimativaVeiculoResult {
   frotaId: string;
   /** km/L média histórica real calculada a partir das janelas de abastecimento */
   mediaKmLReal: number | null;
-  /** km/L usada no cálculo (real > cadastrada > null) */
+  /** km/L de referência do cadastro; não recalibra pela falta de apontamentos */
   mediaUsada: number;
   /** true quando mediaUsada vem do cadastro, não do histórico */
   estimativa: boolean;
-  /** false quando não há dados suficientes para calcular a média (< 2 abastecimentos) */
+  /** false quando não há consumo de referência cadastrado */
   dadosSuficientes: boolean;
   /** Litros estimados no início do período (saldo do histórico anterior) */
   saldoInicial: number;
@@ -280,10 +280,25 @@ export interface EstimativaVeiculoResult {
   diferenca: number;
   /** kmApontado / kmEstimado × 100, null quando kmEstimado = 0 */
   percentual: number | null;
-  /** combustivelDisponivel − (kmApontado / mediaUsada), mínimo 0 */
+  /** Saldo teórico assinado; negativo indica inconsistência */
   saldoFinal: number;
   /** true quando há alerta (percentual < LIMITE_CONSUMO × 100 e kmEstimado > 0) */
   temAlerta: boolean;
+}
+
+/** Dia civil do apontamento em São Paulo; datas sem horário já são dias civis. */
+export function diaApontamentoFrota(a: Pick<ControleKm, 'data_fim' | 'data_inicio'>): string {
+  const raw = a.data_fim ?? a.data_inicio ?? '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'America/Sao_Paulo', year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(new Date(ms));
+  const get = (type: string) => parts.find(p => p.type === type)?.value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+export function dentroPeriodoFrota(dia: string, ini?: string, fim?: string): boolean {
+  if (!ini || !fim) return true;
+  return !!dia && dia.slice(0, 10) >= ini && dia.slice(0, 10) <= fim;
 }
 
 /** Helper reutilizável: km percorrido de um apontamento */
@@ -295,11 +310,7 @@ export function kmPercorridoApontamento(a: ControleKm): number {
 
 /** Helper: verifica se a despesa é abastecimento de combustível com litros */
 export function isCombustivelComLitros(d: Despesa): boolean {
-  return (
-    !!(d.tipo_despesa?.nome?.toLowerCase().includes("combust")) &&
-    typeof d.litros_abastecidos === "number" &&
-    d.litros_abastecidos > 0
-  );
+  return isAbastecimento(d);
 }
 
 /**
@@ -321,14 +332,14 @@ export function calcularMediaHistorica(
   const razoes: number[] = [];
   for (let i = 0; i < abast.length - 1; i++) {
     const litros = abast[i].litros_abastecidos as number;
-    const iniMs = new Date((abast[i].data_despesa ?? abast[i].created_at) + "T12:00:00").getTime();
-    const fimMs = new Date((abast[i + 1].data_despesa ?? abast[i + 1].created_at) + "T12:00:00").getTime();
+    const iniMs = abastecimentoUtcMs(abast[i].data_despesa ?? abast[i].created_at, abast[i].hora_despesa);
+    const fimMs = abastecimentoUtcMs(abast[i + 1].data_despesa ?? abast[i + 1].created_at, abast[i + 1].hora_despesa);
     const kmJanela = todosRegistrosKm
       .filter((r) => {
         if (r.frota_id !== frotaId) return false;
         if ((r.status as string) !== "finalizado") return false;
-        const dMs = new Date((r.data_fim ?? r.data_inicio) + "T12:00:00").getTime();
-        return dMs >= iniMs && dMs <= fimMs;
+        const dMs = apontamentoUtcMs(r);
+        return dMs >= iniMs && dMs < fimMs;
       })
       .reduce((s, r) => s + kmPercorridoApontamento(r), 0);
     if (litros > 0 && kmJanela > 0) razoes.push(kmJanela / litros);
@@ -357,33 +368,15 @@ export function calcularSaldoInicial(opts: {
   const { frotaId, periodoIni, mediaUsada, todasDespesas, todosRegistrosKm, saldoInicialCadastrado = 0 } = opts;
   if (!mediaUsada || mediaUsada <= 0) return 0;
 
-  const abastAnt = todasDespesas
-    .filter((d) => d.frota_id === frotaId && isCombustivelComLitros(d) && (d.data_despesa ?? "") < periodoIni)
-    .sort((a, b) => (a.data_despesa ?? "").localeCompare(b.data_despesa ?? ""));
-
-  if (abastAnt.length === 0) return Math.max(0, saldoInicialCadastrado);
-
-  let saldo = Math.max(0, saldoInicialCadastrado);
-  for (let i = 0; i < abastAnt.length; i++) {
-    const abat = abastAnt[i];
-    saldo += abat.litros_abastecidos as number;
-
-    const iniMs = new Date((abat.data_despesa ?? abat.created_at) + "T12:00:00").getTime();
-    const proximoStr = abastAnt[i + 1]?.data_despesa ?? periodoIni;
-    const fimMs = new Date(proximoStr + "T12:00:00").getTime();
-
-    const kmJanela = todosRegistrosKm
-      .filter((r) => {
-        if (r.frota_id !== frotaId) return false;
-        if ((r.status as string) !== "finalizado") return false;
-        const dMs = new Date((r.data_fim ?? r.data_inicio) + "T12:00:00").getTime();
-        return dMs >= iniMs && dMs < fimMs;
-      })
-      .reduce((s, r) => s + kmPercorridoApontamento(r), 0);
-
-    saldo = Math.max(0, saldo - kmJanela / mediaUsada);
-  }
-  return saldo;
+  if (!periodoIni) return Math.max(0, saldoInicialCadastrado);
+  const litrosAnteriores = todasDespesas
+    .filter(d => d.frota_id === frotaId && isCombustivelComLitros(d) && (d.data_despesa ?? '').slice(0, 10) < periodoIni)
+    .reduce((sum, d) => sum + (d.litros_abastecidos ?? 0), 0);
+  const kmAnteriores = todosRegistrosKm
+    .filter(r => r.frota_id === frotaId && r.status === 'finalizado' && !!diaApontamentoFrota(r) && diaApontamentoFrota(r) < periodoIni)
+    .reduce((sum, r) => sum + kmPercorridoApontamento(r), 0);
+  // Não zera déficits: um saldo negativo evidencia dados ausentes/inconsistentes.
+  return Math.max(0, saldoInicialCadastrado) + litrosAnteriores - kmAnteriores / mediaUsada;
 }
 
 /**
@@ -402,9 +395,9 @@ export function calcularEstimativaVeiculo(opts: EstimativaVeiculoOpts): Estimati
 
   // 1. Média histórica real (todos os abastecimentos do veículo, sem filtro de funcionário)
   const mediaKmLReal = calcularMediaHistorica(frotaId, todasDespesas, todosRegistrosKm);
-  const mediaUsada = mediaKmLReal ?? frotaKmMedia ?? 0;
-  const dadosSuficientes = mediaKmLReal !== null || (frotaKmMedia != null && frotaKmMedia > 0);
-  const estimativa = mediaKmLReal === null && dadosSuficientes;
+  const mediaUsada = frotaKmMedia && frotaKmMedia > 0 ? frotaKmMedia : 0;
+  const dadosSuficientes = mediaUsada > 0;
+  const estimativa = dadosSuficientes;
 
   // 2. Saldo inicial estimado
   const saldoInicial = mediaUsada > 0
@@ -422,8 +415,8 @@ export function calcularEstimativaVeiculo(opts: EstimativaVeiculoOpts): Estimati
       if (d.frota_id !== frotaId) return false;
       if (!isCombustivelComLitros(d)) return false;
       if (!temFiltroPeriodo) return true;
-      const ds = d.data_despesa ?? "";
-      return ds >= periodoIni && ds <= periodoFim;
+      const ds = (d.data_despesa ?? "").slice(0, 10);
+      return dentroPeriodoFrota(ds, periodoIni, periodoFim);
     })
     .reduce((s, d) => s + (d.litros_abastecidos as number), 0);
 
@@ -438,8 +431,8 @@ export function calcularEstimativaVeiculo(opts: EstimativaVeiculoOpts): Estimati
       if ((r.status as string) !== "finalizado") return false;
       if (usuarioId && r.usuario_id !== usuarioId) return false;
       if (!temFiltroPeriodo) return true;
-      const ds = (r.data_fim ?? r.data_inicio ?? "").slice(0, 10);
-      return ds >= periodoIni && ds <= periodoFim;
+      const ds = diaApontamentoFrota(r);
+      return dentroPeriodoFrota(ds, periodoIni, periodoFim);
     })
     .reduce((s, r) => s + kmPercorridoApontamento(r), 0);
 
@@ -447,7 +440,7 @@ export function calcularEstimativaVeiculo(opts: EstimativaVeiculoOpts): Estimati
   const diferenca = kmEstimado - kmApontado;
   const percentual = kmEstimado > 0 ? Math.round((kmApontado / kmEstimado) * 100) : null;
   const consumidoEstimado = mediaUsada > 0 ? kmApontado / mediaUsada : 0;
-  const saldoFinal = Math.max(0, combustivelDisponivel - consumidoEstimado);
+  const saldoFinal = combustivelDisponivel - consumidoEstimado;
   const temAlerta = kmEstimado > 0 && percentual !== null && percentual < LIMITE_CONSUMO * 100;
 
   return {
@@ -488,7 +481,7 @@ export interface ConsumoRealVeiculoResult {
   litrosAbastecidos: number;
   /** kmApontado / litrosAbastecidos — null quando não há dados suficientes */
   consumoRealKmL: number | null;
-  /** true quando kmApontado > 0 E litrosAbastecidos > 0 */
+  /** true quando há litros; zero KM é um resultado válido de conferência */
   possuiHistoricoSuficiente: boolean;
 }
 
@@ -509,7 +502,7 @@ export interface ConsumoRealVeiculoResult {
  * para fins de estimativa/autonomia — nunca aqui.
  *
  * "Sem histórico suficiente" (possuiHistoricoSuficiente = false) ocorre
- * somente quando kmApontado = 0 OU litrosAbastecidos = 0.
+ * somente quando litrosAbastecidos = 0. Zero KM com abastecimento retorna 0 km/L.
  */
 export function calcularConsumoRealVeiculo(opts: ConsumoRealVeiculoOpts): ConsumoRealVeiculoResult {
   const {
@@ -528,8 +521,8 @@ export function calcularConsumoRealVeiculo(opts: ConsumoRealVeiculoOpts): Consum
       if (d.frota_id !== frotaId) return false;
       if (!isCombustivelComLitros(d)) return false;
       if (!temFiltroPeriodo) return true;
-      const ds = d.data_despesa ?? "";
-      return ds >= periodoIni && ds <= periodoFim;
+      const ds = (d.data_despesa ?? "").slice(0, 10);
+      return dentroPeriodoFrota(ds, periodoIni, periodoFim);
     })
     .reduce((s, d) => s + (d.litros_abastecidos as number), 0);
 
@@ -539,12 +532,12 @@ export function calcularConsumoRealVeiculo(opts: ConsumoRealVeiculoOpts): Consum
       if ((r.status as string) !== "finalizado") return false;
       if (usuarioId && r.usuario_id !== usuarioId) return false;
       if (!temFiltroPeriodo) return true;
-      const ds = (r.data_fim ?? r.data_inicio ?? "").slice(0, 10);
-      return ds >= periodoIni && ds <= periodoFim;
+      const ds = diaApontamentoFrota(r);
+      return dentroPeriodoFrota(ds, periodoIni, periodoFim);
     })
     .reduce((s, r) => s + kmPercorridoApontamento(r), 0);
 
-  const possuiHistoricoSuficiente = kmApontado > 0 && litrosAbastecidos > 0;
+  const possuiHistoricoSuficiente = litrosAbastecidos > 0;
   const consumoRealKmL = possuiHistoricoSuficiente
     ? Math.round((kmApontado / litrosAbastecidos) * 100) / 100
     : null;
