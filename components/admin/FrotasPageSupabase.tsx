@@ -33,6 +33,14 @@ import {
   Fuel,
 } from "lucide-react";
 
+function formatarDataHoraLacuna(valor: string | null) {
+  if (!valor || !Number.isFinite(new Date(valor).getTime())) return "—";
+  return new Date(valor).toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+}
+
 const TIPOS_VEICULO = ["Carro", "Moto", "Caminhão", "Van", "Pickup", "Utilitário", "Outro"];
 
 const EMPTY_FORM = {
@@ -196,10 +204,18 @@ export default function FrotasPageSupabase() {
   // Lacunas calculadas pela união dos trechos finalizados, na ordem do odômetro.
   // Na lista decrescente, cada aviso acompanha o limite superior da lacuna.
   const lacunasPorApontamentoId = useMemo(() => {
-    const mapa = new Map<string, { kmInicio: number; kmFim: number; lacunaKm: number }>();
+    const mapa = new Map<string, {
+      kmInicio: number; kmFim: number; lacunaKm: number;
+      dataInicio: string | null; dataFim: string | null;
+    }>();
     if (modalApontamentosFrota?.gera_alerta === false) return mapa;
+    const porId = new Map(apontamentosDaFrota.map(a => [a.id, a]));
     for (const l of calcularLacunasKm(apontamentosDaFrota)) {
-      mapa.set(l.proximoId, { kmInicio: l.kmInicio, kmFim: l.kmFim, lacunaKm: l.lacunaKm });
+      mapa.set(l.proximoId, {
+        kmInicio: l.kmInicio, kmFim: l.kmFim, lacunaKm: l.lacunaKm,
+        dataInicio: porId.get(l.anteriorId)?.data_fim ?? null,
+        dataFim: porId.get(l.proximoId)?.data_inicio ?? null,
+      });
     }
     return mapa;
   }, [apontamentosDaFrota, modalApontamentosFrota?.gera_alerta]);
@@ -1600,6 +1616,9 @@ export default function FrotasPageSupabase() {
                           </span>
                           <span className="text-[11px] text-warning/80 leading-tight">
                             {lacuna.kmInicio.toLocaleString("pt-BR")} → {lacuna.kmFim.toLocaleString("pt-BR")}
+                          </span>
+                          <span className="text-xs text-warning/90 leading-tight mt-1">
+                            {formatarDataHoraLacuna(lacuna.dataInicio)} - {formatarDataHoraLacuna(lacuna.dataFim)}
                           </span>
                         </div>
                         {isGestorOuAdmin && (
