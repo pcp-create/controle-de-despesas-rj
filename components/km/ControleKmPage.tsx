@@ -1,5 +1,7 @@
 "use client";
 
+import { paraDataHoraLocal, dataHoraEditada } from "@/lib/datas-apontamento";
+
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useControleKm, useFrotas, useProfiles, type ControleKm } from "@/lib/supabase/hooks";
 import { useAppStore } from "@/lib/store";
@@ -81,6 +83,8 @@ const EMPTY_FIN = {
 };
 
 const EMPTY_EDIT = {
+  data_inicio: "",
+  data_fim: "",
   frota_id: "",
   km_inicial: "",
   km_final: "",
@@ -274,6 +278,8 @@ export default function ControleKmPage() {
   const openEditar = (r: ControleKm) => {
     setTargetRegistro(r);
     setEdit({
+      data_inicio: paraDataHoraLocal(r.data_inicio),
+      data_fim: paraDataHoraLocal(r.data_fim),
       frota_id: r.frota_id,
       km_inicial: String(r.km_inicial),
       km_final: r.km_final != null ? String(r.km_final) : "",
@@ -399,6 +405,9 @@ export default function ControleKmPage() {
 
   const validateEditar = () => {
     const e: Record<string, string> = {};
+    if (!edit.data_inicio || !Number.isFinite(new Date(edit.data_inicio).getTime())) e.data_inicio = "Informe a data e hora de início";
+    if (targetRegistro?.status === "finalizado" && !edit.data_fim) e.data_fim = "Informe a data e hora de fim";
+    else if (edit.data_fim && (!Number.isFinite(new Date(edit.data_fim).getTime()) || new Date(edit.data_fim) < new Date(edit.data_inicio))) e.data_fim = "O fim deve ser igual ou posterior ao início";
     if (!edit.frota_id) e.frota_id = "Selecione o veículo";
     else if (
       targetRegistro?.status === "aberto" &&
@@ -426,6 +435,8 @@ export default function ControleKmPage() {
 
     setLoading(true);
     const result = await editarKm(targetRegistro.id, {
+      data_inicio: dataHoraEditada(edit.data_inicio, targetRegistro.data_inicio)!,
+      data_fim: dataHoraEditada(edit.data_fim, targetRegistro.data_fim),
       frota_id: edit.frota_id,
       km_inicial: Number(edit.km_inicial),
       km_final: edit.km_final.trim() ? Number(edit.km_final) : null,
@@ -1386,16 +1397,7 @@ export default function ControleKmPage() {
                 <span className="text-muted-foreground">Funcionário</span>
                 <span className="font-semibold">{usuario?.nome ?? "—"}</span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Início</span>
-                <span className="font-semibold">{new Date(targetRegistro.data_inicio).toLocaleString("pt-BR")}</span>
-              </div>
-              {targetRegistro.data_fim && (
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Fim</span>
-                  <span className="font-semibold">{new Date(targetRegistro.data_fim).toLocaleString("pt-BR")}</span>
-                </div>
-              )}
+
             </div>
 
             {feedback && (
@@ -1410,6 +1412,16 @@ export default function ControleKmPage() {
             )}
 
             <form onSubmit={handleEditar} className="p-5 flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="edit-data_inicio" className="text-sm font-medium text-foreground">Início <span className="text-destructive">*</span></label>
+                <input id="edit-data_inicio" type="datetime-local" step="1" required value={edit.data_inicio} onChange={(e) => setEdit({ ...edit, data_inicio: e.target.value })} className="w-full min-w-0 px-3 py-2.5 rounded-lg border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+                {errors.data_inicio && <span className="text-xs text-destructive">{errors.data_inicio}</span>}
+              </div>
+              {targetRegistro.status === "finalizado" && (<div className="flex flex-col gap-1.5">
+                <label htmlFor="edit-data_fim" className="text-sm font-medium text-foreground">Fim <span className="text-destructive">*</span></label>
+                <input id="edit-data_fim" type="datetime-local" step="1" required value={edit.data_fim} onChange={(e) => setEdit({ ...edit, data_fim: e.target.value })} className="w-full min-w-0 px-3 py-2.5 rounded-lg border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+                {errors.data_fim && <span className="text-xs text-destructive">{errors.data_fim}</span>}
+              </div>)}
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="edit-frota" className="text-sm font-medium text-foreground">
                   Veículo <span className="text-destructive">*</span>

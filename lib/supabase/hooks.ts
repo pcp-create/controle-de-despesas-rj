@@ -1613,6 +1613,8 @@ export function useControleKm(userId?: string) {
     id: string,
     payload: {
       frota_id?: string;
+      data_inicio: string;
+      data_fim: string | null;
       km_inicial: number;
       km_final: number | null;
       destino?: string;

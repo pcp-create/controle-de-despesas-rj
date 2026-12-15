@@ -1,5 +1,7 @@
 "use client";
 
+import { paraDataHoraLocal, dataHoraEditada } from "@/lib/datas-apontamento";
+
 import AdicionarApontamentoIntervalo from "./AdicionarApontamentoIntervalo";
 import { analisarApontamentos, calcularLacunasKm, contarPendenciasFrota, ordenarApontamentosPorKm, resumirCoberturaKm } from "@/lib/frota-alertas";
 
@@ -284,6 +286,8 @@ export default function FrotasPageSupabase() {
   }
 
   const [editApontamentoForm, setEditApontamentoForm] = useState({
+    data_inicio: "",
+    data_fim: "",
     frota_id: "",
     km_inicial: "",
     km_final: "",
@@ -299,6 +303,8 @@ export default function FrotasPageSupabase() {
   function abrirEdicaoApontamento(a: ControleKm) {
     setEditandoApontamento(a);
     setEditApontamentoForm({
+      data_inicio: paraDataHoraLocal(a.data_inicio),
+      data_fim: paraDataHoraLocal(a.data_fim),
       frota_id: a.frota_id,
       km_inicial: String(a.km_inicial ?? ""),
       km_final: a.km_final != null ? String(a.km_final) : "",
@@ -313,6 +319,9 @@ export default function FrotasPageSupabase() {
 
   function validarEdicaoApontamento() {
     const e: Record<string, string> = {};
+    if (!editApontamentoForm.data_inicio || !Number.isFinite(new Date(editApontamentoForm.data_inicio).getTime())) e.data_inicio = "Informe a data e hora de início";
+    if (editandoApontamento?.status === "finalizado" && !editApontamentoForm.data_fim) e.data_fim = "Informe a data e hora de fim";
+    else if (editApontamentoForm.data_fim && (!Number.isFinite(new Date(editApontamentoForm.data_fim).getTime()) || new Date(editApontamentoForm.data_fim) < new Date(editApontamentoForm.data_inicio))) e.data_fim = "O fim deve ser igual ou posterior ao início";
     if (!frotas.some(f => f.id === editApontamentoForm.frota_id)) {
       e.frota_id = "Selecione um veículo válido";
     }
@@ -340,6 +349,8 @@ export default function FrotasPageSupabase() {
 
     setSalvandoApontamento(true);
     const payload = {
+      data_inicio: dataHoraEditada(editApontamentoForm.data_inicio, editandoApontamento.data_inicio)!,
+      data_fim: dataHoraEditada(editApontamentoForm.data_fim, editandoApontamento.data_fim),
       frota_id: editApontamentoForm.frota_id,
       km_inicial: Number(editApontamentoForm.km_inicial),
       km_final: editApontamentoForm.km_final.trim() ? Number(editApontamentoForm.km_final) : null,
@@ -361,6 +372,8 @@ export default function FrotasPageSupabase() {
     if (editandoApontamento.frota_id !== payload.frota_id) {
       mudancas.push("veículo: " + editandoApontamento.frota_id + " → " + payload.frota_id);
     }
+    if (new Date(editandoApontamento.data_inicio).getTime() !== new Date(payload.data_inicio).getTime()) mudancas.push(`início: ${editandoApontamento.data_inicio} → ${payload.data_inicio}`);
+    if (editandoApontamento.data_fim && payload.data_fim && new Date(editandoApontamento.data_fim).getTime() !== new Date(payload.data_fim).getTime()) mudancas.push(`fim: ${editandoApontamento.data_fim} → ${payload.data_fim}`);
     void mutateFrotas();
     if (Number(editandoApontamento.km_inicial) !== payload.km_inicial) {
       mudancas.push(`km_inicial: ${editandoApontamento.km_inicial} → ${payload.km_inicial}`);
@@ -1778,16 +1791,7 @@ export default function FrotasPageSupabase() {
                   {profiles.find((p) => p.id === editandoApontamento.usuario_id)?.nome ?? "—"}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Início</span>
-                <span className="font-semibold">{new Date(editandoApontamento.data_inicio).toLocaleString("pt-BR")}</span>
-              </div>
-              {editandoApontamento.data_fim && (
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Fim</span>
-                  <span className="font-semibold">{new Date(editandoApontamento.data_fim).toLocaleString("pt-BR")}</span>
-                </div>
-              )}
+
             </div>
 
             {feedbackApontamento && (
@@ -1802,6 +1806,16 @@ export default function FrotasPageSupabase() {
             )}
 
             <form onSubmit={salvarEdicaoApontamento} className="p-5 flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="editApontamentoForm-data_inicio" className="text-sm font-medium text-foreground">Início <span className="text-destructive">*</span></label>
+                <input id="editApontamentoForm-data_inicio" type="datetime-local" step="1" required value={editApontamentoForm.data_inicio} onChange={(e) => setEditApontamentoForm({ ...editApontamentoForm, data_inicio: e.target.value })} className="w-full min-w-0 px-3 py-2.5 rounded-lg border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+                {editApontamentoErrors.data_inicio && <span className="text-xs text-destructive">{editApontamentoErrors.data_inicio}</span>}
+              </div>
+              {editandoApontamento.status === "finalizado" && (<div className="flex flex-col gap-1.5">
+                <label htmlFor="editApontamentoForm-data_fim" className="text-sm font-medium text-foreground">Fim <span className="text-destructive">*</span></label>
+                <input id="editApontamentoForm-data_fim" type="datetime-local" step="1" required value={editApontamentoForm.data_fim} onChange={(e) => setEditApontamentoForm({ ...editApontamentoForm, data_fim: e.target.value })} className="w-full min-w-0 px-3 py-2.5 rounded-lg border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+                {editApontamentoErrors.data_fim && <span className="text-xs text-destructive">{editApontamentoErrors.data_fim}</span>}
+              </div>)}
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="editar-apontamento-veiculo" className="text-sm font-medium text-foreground">
                   Veículo <span className="text-destructive">*</span>

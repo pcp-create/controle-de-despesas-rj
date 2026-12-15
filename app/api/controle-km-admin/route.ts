@@ -109,19 +109,29 @@ export async function PATCH(request: Request) {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  // Recalcula km_percorrido a partir dos valores ajustados. Mantém a duração
-  // (duracao_minutos) inalterada, pois este ajuste não altera data_inicio/data_fim.
+  // Recalcula a distância a partir dos valores ajustados.
   const km_percorrido = km_final != null ? Math.max(0, km_final - km_inicial) : null;
 
   const { data: atual, error: atualError } = await admin
     .from("controle_km")
-    .select("frota_id, status, km_inicial, km_final")
+    .select("frota_id, status, km_inicial, km_final, data_inicio, data_fim")
     .eq("id", id)
     .single();
 
   if (atualError || !atual) {
     return NextResponse.json({ error: "Apontamento não encontrado" }, { status: 404 });
   }
+
+  const dataInicio = body.data_inicio === undefined ? atual.data_inicio : body.data_inicio;
+  const dataFim = body.data_fim === undefined ? atual.data_fim : body.data_fim;
+  const inicioMs = typeof dataInicio === "string" ? Date.parse(dataInicio) : NaN;
+  const fimMs = typeof dataFim === "string" ? Date.parse(dataFim) : NaN;
+  if (!Number.isFinite(inicioMs) || (atual.status === "finalizado" && !Number.isFinite(fimMs)) ||
+      (atual.status === "aberto" && dataFim != null) ||
+      (dataFim != null && (!Number.isFinite(fimMs) || fimMs < inicioMs))) {
+    return NextResponse.json({ error: "Informe datas válidas; o fim deve ser igual ou posterior ao início." }, { status: 400 });
+  }
+  const duracaoMinutos = dataFim != null ? Math.round((fimMs - inicioMs) / 60000) : null;
 
   const frotaAnterior = atual.frota_id as string;
   const frotaNova = (typeof frota_id === "string" && frota_id) ? frota_id : frotaAnterior;
@@ -153,6 +163,9 @@ export async function PATCH(request: Request) {
     .from("controle_km")
     .update({
       frota_id: frotaNova,
+      data_inicio: dataInicio,
+      data_fim: dataFim,
+      duracao_minutos: duracaoMinutos,
       km_inicial,
       km_final: km_final ?? null,
       km_percorrido,
