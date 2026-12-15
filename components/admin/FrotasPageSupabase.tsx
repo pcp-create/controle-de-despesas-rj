@@ -1,6 +1,6 @@
 "use client";
 
-import { analisarApontamentos, calcularLacunasKm, ocorrenciasFrota } from "@/lib/frota-alertas";
+import { analisarApontamentos, calcularLacunasKm, ocorrenciasFrota, ordenarApontamentosPorKm, resumirCoberturaKm } from "@/lib/frota-alertas";
 
 import { useState, useEffect, useMemo, Fragment } from "react";
 import { mutate as swrMutate } from "swr";
@@ -161,32 +161,15 @@ export default function FrotasPageSupabase() {
 
   const apontamentosDaFrota = useMemo(() => {
     if (!modalApontamentosFrota) return [];
-    return apontamentosKm
-      .filter((a: ControleKm) => a.frota_id === modalApontamentosFrota.id && dentroPeriodoFrota(diaApontamentoFrota(a), periodoEfetivo?.ini, periodoEfetivo?.fim))
-      .sort((a, b) => new Date(b.data_inicio).getTime() - new Date(a.data_inicio).getTime());
+    return ordenarApontamentosPorKm(apontamentosKm.filter(
+      (a: ControleKm) => a.frota_id === modalApontamentosFrota.id && dentroPeriodoFrota(diaApontamentoFrota(a), periodoEfetivo?.ini, periodoEfetivo?.fim),
+    )).reverse();
   }, [apontamentosKm, modalApontamentosFrota, periodoEfetivo?.ini, periodoEfetivo?.fim]);
 
-  // Indicadores de conferência sobre os apontamentos do período selecionado.
-  const indicadoresApontamentos = useMemo(() => {
-    const finalizados = apontamentosDaFrota.filter((a) => a.status === "finalizado" && a.km_final != null);
-    const kmTotalPercorrido = finalizados.reduce(
-      (soma, a) => soma + (a.km_percorrido ?? (a.km_final! - a.km_inicial)),
-      0,
-    );
-    const kmIniciais = apontamentosDaFrota.map((a) => a.km_inicial);
-    const kmFinais = finalizados.map((a) => a.km_final as number);
-    const menorKmInicial = kmIniciais.length ? Math.min(...kmIniciais) : null;
-    const maiorKmFinal = kmFinais.length ? Math.max(...kmFinais) : null;
-    // Intervalo coberto: diferença entre o maior KM final e o menor KM inicial dos
-    // apontamentos exibidos (respeita os filtros aplicados na lista).
-    const intervaloCoberto =
-      maiorKmFinal != null && menorKmInicial != null ? maiorKmFinal - menorKmInicial : null;
-    // Diferença entre o que foi de fato percorrido (soma dos apontamentos) e o intervalo
-    // físico que eles deveriam cobrir. Não usa o KM atual do veículo — é uma conferência
-    // interna dos próprios registros, apenas para sinalizar, nunca corrige nada automaticamente.
-    const diferenca = intervaloCoberto != null ? kmTotalPercorrido - intervaloCoberto : null;
-    return { kmTotalPercorrido, menorKmInicial, maiorKmFinal, intervaloCoberto, diferenca };
-  }, [apontamentosDaFrota, modalApontamentosFrota?.gera_alerta]);
+  const indicadoresApontamentos = useMemo(
+    () => resumirCoberturaKm(apontamentosDaFrota),
+    [apontamentosDaFrota],
+  );
 
   const { inconsistencias: inconsistenciasPorId, informativos: informativosPorId } = useMemo(
     () => analisarApontamentos(modalApontamentosFrota?.gera_alerta === false ? [] : apontamentosDaFrota),
@@ -195,17 +178,8 @@ export default function FrotasPageSupabase() {
 
   const totalInconsistencias = inconsistenciasPorId.size;
 
-  // Lacunas de KM: identifica visualmente ONDE está a diferença apontada no
-  // cabeçalho ("Possível falta de apontamento"). Analisa somente apontamentos
-  // finalizados, ordenados pela sequência real do odômetro (KM), e não pela
-  // data/hora — dois apontamentos consecutivos nessa sequência cujo KM final
-  // do anterior seja menor que o KM inicial do próximo indicam KM não
-  // apontado entre eles. Sobreposição de KM (próximo início <= final
-  // anterior) não é lacuna — já é sinalizada como inconsistência acima.
-  // Mapeada pelo id do apontamento com o KM maior (o mais recente na
-  // sequência), pois a listagem é exibida do mais recente para o mais
-  // antigo — a lacuna é renderizada imediatamente após o card desse
-  // apontamento, ficando exatamente entre os dois que a originaram.
+  // Lacunas calculadas pela união dos trechos finalizados, na ordem do odômetro.
+  // Na lista decrescente, cada aviso acompanha o limite superior da lacuna.
   const lacunasPorApontamentoId = useMemo(() => {
     const mapa = new Map<string, { kmInicio: number; kmFim: number; lacunaKm: number }>();
     if (modalApontamentosFrota?.gera_alerta === false) return mapa;
@@ -1377,8 +1351,8 @@ export default function FrotasPageSupabase() {
       {/* ── Modal Histórico de Apontamentos (somente leitura) ── */}
       {modalApontamentosFrota && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="bg-background rounded-2xl shadow-xl border border-border w-full max-w-lg max-h-[85vh] flex flex-col">
-            <div className="flex items-start justify-between gap-3 p-6 pb-4 border-b border-border">
+          <div className="bg-background rounded-2xl shadow-xl border border-border w-full max-w-5xl max-h-[90vh] flex flex-col">
+            <div className="flex items-start justify-between gap-3 p-6 pb-4 shrink-0 border-b border-border">
               <div className="flex flex-col gap-1">
                 <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
                   <Route className="w-4 h-4 text-primary" />
@@ -1387,6 +1361,7 @@ export default function FrotasPageSupabase() {
                 <p className="text-sm text-muted-foreground">
                   {modalApontamentosFrota.placa} — {modalApontamentosFrota.modelo}
                   <span className="block text-xs">{periodoEfetivo ? `${periodoEfetivo.ini.split('-').reverse().join('/')} a ${periodoEfetivo.fim.split('-').reverse().join('/')}` : 'Todo o histórico'}</span>
+                  <span className="block text-xs">Ordenado por KM, do maior para o menor</span>
                 </p>
               </div>
               <button
@@ -1398,8 +1373,8 @@ export default function FrotasPageSupabase() {
             </div>
 
             {apontamentosDaFrota.length > 0 && (
-              <div className="px-6 pt-4 flex flex-col gap-2">
-                <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="px-6 pt-4 flex flex-col gap-2 shrink-0">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
                   <div className="rounded-lg bg-muted/50 border border-border p-2.5 flex flex-col gap-0.5">
                     <span className="text-muted-foreground">KM total percorrido</span>
                     <span className="font-semibold text-foreground">
@@ -1423,20 +1398,20 @@ export default function FrotasPageSupabase() {
                     </span>
                   </div>
                   <div className="rounded-lg bg-muted/50 border border-border p-2.5 flex flex-col gap-0.5">
-                    <span className="text-muted-foreground">Diferença</span>
+                    <span className="text-muted-foreground">KM não cobertos</span>
                     <span className={`font-semibold ${
                       modalApontamentosFrota.gera_alerta !== false && indicadoresApontamentos.diferenca != null && indicadoresApontamentos.diferenca !== 0
                         ? "text-destructive"
                         : "text-foreground"
                     }`}>
                       {indicadoresApontamentos.diferenca != null
-                        ? `${indicadoresApontamentos.diferenca > 0 ? "+" : ""}${indicadoresApontamentos.diferenca.toLocaleString("pt-BR")} km`
+                        ? `${Math.abs(indicadoresApontamentos.diferenca).toLocaleString("pt-BR")} km`
                         : "—"}
                     </span>
                   </div>
                 </div>
 
-                {/* Conferência: soma dos km percorridos vs. intervalo físico coberto pelos apontamentos. */}
+                {/* Conferência pela união dos intervalos de KM, sem duplicar trechos sobrepostos. */}
                 {modalApontamentosFrota.gera_alerta !== false && indicadoresApontamentos.diferenca != null && (
                   <div className={`flex items-start gap-1.5 text-xs font-medium rounded-md px-2.5 py-2 border ${
                     indicadoresApontamentos.diferenca === 0
@@ -1446,20 +1421,13 @@ export default function FrotasPageSupabase() {
                     {indicadoresApontamentos.diferenca === 0 ? (
                       <>
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                        <span>Apontamentos consistentes</span>
-                      </>
-                    ) : indicadoresApontamentos.diferenca < 0 ? (
-                      <>
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                        <span>
-                          Possível falta de apontamento — {Math.abs(indicadoresApontamentos.diferenca).toLocaleString("pt-BR")} km não cobertos
-                        </span>
+                        <span>Sem lacunas entre os trechos finalizados</span>
                       </>
                     ) : (
                       <>
                         <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                         <span>
-                          Possível inconsistência — {indicadoresApontamentos.diferenca.toLocaleString("pt-BR")} km excedentes
+                          Possível falta de apontamento — {Math.abs(indicadoresApontamentos.diferenca).toLocaleString("pt-BR")} km não cobertos
                         </span>
                       </>
                     )}
@@ -1475,7 +1443,7 @@ export default function FrotasPageSupabase() {
               </div>
             )}
 
-            <div className="flex-1 overflow-y-auto p-6 pt-4 flex flex-col gap-3">
+            <div className="flex-1 min-h-0 overflow-y-auto p-6 pt-4 flex flex-col gap-3">
               {apontamentosDaFrota.length === 0 ? (
                 <p className="text-sm text-muted-foreground italic text-center py-8">
                   Nenhum apontamento registrado para este veículo.

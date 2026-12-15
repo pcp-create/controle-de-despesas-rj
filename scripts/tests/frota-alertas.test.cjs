@@ -31,3 +31,31 @@ test('touching periods do not generate overlap information',()=>{
  assert.equal(result.informativos.size,0);
  assert.equal(result.inconsistencias.size,0);
 });
+const registro=(id,ini,fim)=>({id,status:'finalizado',km_inicial:ini,km_final:fim,data_inicio:'2026-09-02T12:00:00Z'});
+test('nested and overlapping KM intervals cannot create false gaps',()=>{
+ const rows=[registro('a',100,200),registro('b',120,140),registro('c',180,220),registro('d',230,240)];
+ const gaps=mod.calcularLacunasKm(rows);
+ assert.equal(gaps.length,1);
+ assert.equal(gaps[0].kmInicio,220);
+ assert.equal(gaps[0].kmFim,230);
+ assert.equal(gaps[0].anteriorId,'c');
+ assert.equal(mod.resumirCoberturaKm(rows).diferenca,-10);
+});
+test('continuous coverage stays complete even with repeated trips and reversed input',()=>{
+ const rows=[registro('c',250802,250821),registro('b',250784,250802),registro('a',250770,250784),registro('duplicate',250784,250802)];
+ assert.equal(mod.calcularLacunasKm(rows).length,0);
+ assert.equal(mod.resumirCoberturaKm(rows).diferenca,0);
+ assert.equal(mod.ordenarApontamentosPorKm(rows)[0].id,'a');
+});
+test('invalid and open records do not invent covered intervals',()=>{
+ const rows=[registro('a',100,120),registro('bad',0,-1),{...registro('open',0,null),status:'aberto'},registro('b',130,140)];
+ const summary=mod.resumirCoberturaKm(rows);
+ assert.equal(summary.menorKmInicial,100);
+ assert.equal(summary.intervaloCoberto,40);
+ assert.equal(summary.diferenca,-10);
+});
+test('zero-distance entry at the start of a covered stretch does not create the screenshot gap',()=>{
+ const rows=[registro('before',250781,250784),registro('trip',250784,250802),registro('zero',250784,250784),registro('after',250802,250821)];
+ assert.equal(mod.calcularLacunasKm(rows).length,0);
+ assert.equal(mod.resumirCoberturaKm(rows).diferenca,0);
+});

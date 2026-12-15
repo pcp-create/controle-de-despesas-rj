@@ -1,27 +1,50 @@
 import type { ControleKm, Frota } from "@/lib/supabase/hooks";
 
+// A lista e os limites das lacunas seguem o odômetro; datas servem apenas ao filtro.
+export function ordenarApontamentosPorKm(apontamentos: ControleKm[]) {
+  return [...apontamentos].sort((a, b) =>
+    a.km_inicial - b.km_inicial ||
+    (a.km_final ?? a.km_inicial) - (b.km_final ?? b.km_inicial) ||
+    a.id.localeCompare(b.id),
+  );
+}
+
 export function calcularLacunasKm(apontamentos: ControleKm[]) {
-  const finalizadosPorKm = apontamentos
-    .filter((a) => a.status === "finalizado" && a.km_final != null)
-    .sort((a, b) => a.km_inicial - b.km_inicial);
-
+  const finalizadosPorKm = ordenarApontamentosPorKm(apontamentos.filter(
+    (a) => a.status === "finalizado" && a.km_final != null && a.km_final >= a.km_inicial,
+  ));
   const lacunas: { anteriorId: string; proximoId: string; kmInicio: number; kmFim: number; lacunaKm: number }[] = [];
+  let limite = finalizadosPorKm[0];
+  if (!limite) return lacunas;
 
-  for (let i = 0; i < finalizadosPorKm.length - 1; i++) {
-    const anterior = finalizadosPorKm[i];
-    const proximo = finalizadosPorKm[i + 1];
-    const kmFinalAnterior = anterior.km_final as number;
-    const kmInicialProximo = proximo.km_inicial;
-
-    if (kmInicialProximo <= kmFinalAnterior) continue; // sem lacuna ou sobreposição
-
-    const lacunaKm = kmInicialProximo - kmFinalAnterior;
-    if (lacunaKm <= 0) continue;
-
-    lacunas.push({ anteriorId: anterior.id, proximoId: proximo.id, kmInicio: kmFinalAnterior, kmFim: kmInicialProximo, lacunaKm });
+  // Mantém o maior KM coberto, inclusive quando há intervalos contidos em outros.
+  for (const proximo of finalizadosPorKm.slice(1)) {
+    const kmFim = limite.km_final as number;
+    if (proximo.km_inicial > kmFim) {
+      lacunas.push({
+        anteriorId: limite.id, proximoId: proximo.id,
+        kmInicio: kmFim, kmFim: proximo.km_inicial, lacunaKm: proximo.km_inicial - kmFim,
+      });
+    }
+    if ((proximo.km_final as number) > kmFim) limite = proximo;
   }
-
   return lacunas;
+}
+
+export function resumirCoberturaKm(apontamentos: ControleKm[]) {
+  const validos = ordenarApontamentosPorKm(apontamentos.filter(
+    (a) => a.status === "finalizado" && a.km_final != null && a.km_final >= a.km_inicial,
+  ));
+  const menorKmInicial = validos[0]?.km_inicial ?? null;
+  const maiorKmFinal = validos.length ? Math.max(...validos.map(a => a.km_final as number)) : null;
+  const intervaloCoberto = menorKmInicial != null && maiorKmFinal != null ? maiorKmFinal - menorKmInicial : null;
+  const kmNaoCoberto = calcularLacunasKm(validos).reduce((soma, l) => soma + l.lacunaKm, 0);
+  const kmTotalPercorrido = validos.reduce((soma, a) => soma + (a.km_final as number) - a.km_inicial, 0);
+  return {
+    menorKmInicial, maiorKmFinal, intervaloCoberto, kmTotalPercorrido,
+    // A soma dos percursos pode repetir trechos; cobertura é a união dos intervalos.
+    diferenca: intervaloCoberto == null ? null : (kmNaoCoberto === 0 ? 0 : -kmNaoCoberto),
+  };
 }
 
 export function ocorrenciasFrota(frota: Pick<Frota, 'id' | 'alerta_ativo' | 'gera_alerta'>, apontamentos: ControleKm[]): number {
