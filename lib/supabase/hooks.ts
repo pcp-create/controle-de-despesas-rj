@@ -134,6 +134,7 @@ export interface Frota {
   ativo: boolean;
   // Alertas de consumo persistidos
   alerta_ativo: boolean;
+  gera_alerta?: boolean;
   ultimo_calculo_em: string | null;
   ultimo_calculo_km_apontado: number | null;
   ultimo_calculo_km_esperado: number | null;

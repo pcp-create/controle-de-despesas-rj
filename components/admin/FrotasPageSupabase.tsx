@@ -1,5 +1,7 @@
 "use client";
 
+import { calcularLacunasKm, ocorrenciasFrota } from "@/lib/frota-alertas";
+
 import { useState, useEffect, useMemo, Fragment } from "react";
 import { mutate as swrMutate } from "swr";
 import { useFrotas, useDespesas, useControleKm, useProfiles, type Frota, type ControleKm, type Despesa } from "@/lib/supabase/hooks";
@@ -43,6 +45,7 @@ const EMPTY_FORM = {
   saldo_inicial_combustivel_litros: "0",
   observacao: "",
   ativo: true,
+  gera_alerta: true,
 };
 
 // Identifica lacunas de KM entre apontamentos finalizados de UM veículo: ordena
@@ -51,29 +54,6 @@ const EMPTY_FORM = {
 // KM final do anterior (sobreposição/KM igual não conta como lacuna — isso é
 // sinalizado separadamente como inconsistência). Função pura reaproveitada
 // tanto no modal de histórico (por veículo) quanto na contagem global do card.
-function calcularLacunasKm(apontamentos: ControleKm[]) {
-  const finalizadosPorKm = apontamentos
-    .filter((a) => a.status === "finalizado" && a.km_final != null)
-    .sort((a, b) => a.km_inicial - b.km_inicial);
-
-  const lacunas: { anteriorId: string; proximoId: string; kmInicio: number; kmFim: number; lacunaKm: number }[] = [];
-
-  for (let i = 0; i < finalizadosPorKm.length - 1; i++) {
-    const anterior = finalizadosPorKm[i];
-    const proximo = finalizadosPorKm[i + 1];
-    const kmFinalAnterior = anterior.km_final as number;
-    const kmInicialProximo = proximo.km_inicial;
-
-    if (kmInicialProximo <= kmFinalAnterior) continue; // sem lacuna ou sobreposição
-
-    const lacunaKm = kmInicialProximo - kmFinalAnterior;
-    if (lacunaKm <= 0) continue;
-
-    lacunas.push({ anteriorId: anterior.id, proximoId: proximo.id, kmInicio: kmFinalAnterior, kmFim: kmInicialProximo, lacunaKm });
-  }
-
-  return lacunas;
-}
 
 export default function FrotasPageSupabase() {
   const { frotas, isLoading, error: erroFrotas, addFrota, updateFrota, deleteFrota, mutate: mutateFrotas } = useFrotas();
@@ -205,14 +185,14 @@ export default function FrotasPageSupabase() {
     // interna dos próprios registros, apenas para sinalizar, nunca corrige nada automaticamente.
     const diferenca = intervaloCoberto != null ? kmTotalPercorrido - intervaloCoberto : null;
     return { kmTotalPercorrido, menorKmInicial, maiorKmFinal, intervaloCoberto, diferenca };
-  }, [apontamentosDaFrota]);
+  }, [apontamentosDaFrota, modalApontamentosFrota?.gera_alerta]);
 
   // Detecta inconsistências entre apontamentos: sobreposição de período, retrocesso/gap
   // de odômetro entre registros consecutivos, e KM final menor que o inicial no próprio
   // registro. Calculado sobre todo o histórico do veículo carregado no modal.
   const inconsistenciasPorId = useMemo(() => {
     const mapa = new Map<string, string[]>();
-    if (apontamentosDaFrota.length === 0) return mapa;
+    if (modalApontamentosFrota?.gera_alerta === false || apontamentosDaFrota.length === 0) return mapa;
 
     const cronologico = [...apontamentosDaFrota].sort(
       (a, b) => new Date(a.data_inicio).getTime() - new Date(b.data_inicio).getTime(),
@@ -267,7 +247,7 @@ export default function FrotasPageSupabase() {
     }
 
     return mapa;
-  }, [apontamentosDaFrota]);
+  }, [apontamentosDaFrota, modalApontamentosFrota?.gera_alerta]);
 
   const totalInconsistencias = inconsistenciasPorId.size;
 
@@ -284,11 +264,12 @@ export default function FrotasPageSupabase() {
   // apontamento, ficando exatamente entre os dois que a originaram.
   const lacunasPorApontamentoId = useMemo(() => {
     const mapa = new Map<string, { kmInicio: number; kmFim: number; lacunaKm: number }>();
+    if (modalApontamentosFrota?.gera_alerta === false) return mapa;
     for (const l of calcularLacunasKm(apontamentosDaFrota)) {
       mapa.set(l.proximoId, { kmInicio: l.kmInicio, kmFim: l.kmFim, lacunaKm: l.lacunaKm });
     }
     return mapa;
-  }, [apontamentosDaFrota]);
+  }, [apontamentosDaFrota, modalApontamentosFrota?.gera_alerta]);
 
   // Total de ocorrências pendentes por veículo, exibido no indicador vermelho do
   // card ("⚠ N"): soma das lacunas de KM entre apontamentos (cada lacuna conta
@@ -305,9 +286,7 @@ export default function FrotasPageSupabase() {
 
     const mapa = new Map<string, number>();
     for (const frota of frotas) {
-      const qtdLacunas = calcularLacunasKm(apontamentosPorFrotaId.get(frota.id) ?? []).length;
-      const qtdAlertaConsumo = frota.alerta_ativo ? 1 : 0;
-      mapa.set(frota.id, qtdLacunas + qtdAlertaConsumo);
+      mapa.set(frota.id, ocorrenciasFrota(frota, apontamentosPorFrotaId.get(frota.id) ?? []));
     }
     return mapa;
   }, [apontamentosKm, frotas]);
@@ -543,6 +522,7 @@ export default function FrotasPageSupabase() {
       saldo_inicial_combustivel_litros: (frota.saldo_inicial_combustivel_litros ?? 0).toString(),
       observacao: frota.observacao || "",
       ativo: frota.ativo,
+      gera_alerta: frota.gera_alerta !== false,
     });
     setErrors({});
     setFeedback(null);
@@ -592,6 +572,7 @@ export default function FrotasPageSupabase() {
       saldo_inicial_combustivel_litros: form.saldo_inicial_combustivel_litros ? Number(form.saldo_inicial_combustivel_litros) : 0,
       observacao: form.observacao.trim() || null,
       ativo: form.ativo,
+      gera_alerta: form.gera_alerta,
     };
 
     let result;
@@ -604,6 +585,10 @@ export default function FrotasPageSupabase() {
     if (result.error) {
       setFeedback({ type: "error", msg: result.error });
     } else {
+      if (modal === "edit" && editing && form.gera_alerta && editing.gera_alerta === false) {
+        await persistirAlertasConsumo(despesas, apontamentosKm, editing.id);
+        void mutateFrotas();
+      }
       setFeedback({ type: "success", msg: modal === "edit" ? "Veículo atualizado!" : "Veículo cadastrado!" });
       setTimeout(() => closeModal(), 1200);
     }
@@ -817,16 +802,17 @@ export default function FrotasPageSupabase() {
             const est = estimativaPorFrota.get(frota.id);
             const hasActivity = est && (est.kmEstimado > 0 || est.kmApontado > 0 || est.litrosPeriodo > 0);
             const pct = est?.percentual ?? null;
+            const geraAlerta = frota.gera_alerta !== false;
 
             // Cor do bloco de estimativa
-            const estBorderColor = !hasActivity || !est?.dadosSuficientes
+            const estBorderColor = !geraAlerta || !hasActivity || !est?.dadosSuficientes
               ? "border-border bg-muted/20"
               : pct === null ? "border-border bg-muted/20"
               : pct >= 80 && pct <= 115 ? "border-success/20 bg-success/5"
               : pct > 115 ? "border-warning/20 bg-warning/5"
               : "border-destructive/20 bg-destructive/5";
 
-            const pctColor = pct === null ? "text-muted-foreground"
+            const pctColor = !geraAlerta || pct === null ? "text-muted-foreground"
               : pct >= 80 && pct <= 115 ? "text-success"
               : pct > 115 ? "text-warning"
               : "text-destructive";
@@ -860,7 +846,7 @@ export default function FrotasPageSupabase() {
                     </div>
                   </div>
                   <div className="flex items-center flex-wrap justify-end gap-1.5 shrink-0">
-                    {frota.alerta_ativo && (
+                    {frota.gera_alerta !== false && frota.alerta_ativo && (
                       <span
                         className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium bg-warning/10 text-warning"
                         title={frota.ultimo_calculo_percentual != null
@@ -926,14 +912,14 @@ export default function FrotasPageSupabase() {
 
                 {/* 4. Último cálculo de consumo — sempre presente (placeholder quando vazio) */}
                 <div className={`flex items-center gap-1.5 text-xs rounded-lg px-3 py-1.5 min-h-[30px] ${
-                  frota.ultimo_calculo_em
+                  geraAlerta && frota.ultimo_calculo_em
                     ? frota.alerta_ativo
                       ? "bg-warning/5 border border-warning/20 text-warning"
                       : "bg-success/5 border border-success/20 text-success"
                     : "bg-muted/40 border border-border text-muted-foreground"
                 }`}>
                   <AlertTriangle className={`w-3.5 h-3.5 shrink-0 ${
-                    frota.ultimo_calculo_em
+                    geraAlerta && frota.ultimo_calculo_em
                       ? frota.alerta_ativo ? "text-warning" : "text-success"
                       : "text-muted-foreground"
                   }`} />
@@ -973,7 +959,7 @@ export default function FrotasPageSupabase() {
                     {hasActivity && est && est.kmEstimado > 0 && (
                       <div
                         className={`absolute inset-y-0 left-0 rounded transition-all ${
-                          pct !== null && pct < 80 ? "bg-destructive/70"
+                          !geraAlerta ? "bg-primary/40" : pct !== null && pct < 80 ? "bg-destructive/70"
                           : pct !== null && pct > 115 ? "bg-warning/70"
                           : "bg-success/70"
                         }`}
@@ -985,7 +971,7 @@ export default function FrotasPageSupabase() {
                   <p className="text-[10px] text-muted-foreground">
                     Percentual = KM apontado ÷ (litros abastecidos no período × consumo de referência). O saldo anterior não entra nesta conta.
                     {!est?.dadosSuficientes && " Cadastre o consumo de referência para calcular a estimativa."}
-                    {est && (est.saldoInicial < 0 || est.saldoFinal < 0) && " Saldo negativo: confira abastecimentos e quilômetros registrados."}
+                    {geraAlerta && est && (est.saldoInicial < 0 || est.saldoFinal < 0) && " Saldo negativo: confira abastecimentos e quilômetros registrados."}
                   </p>
 
                   {/* Indicadores do período — sempre os mesmos campos nas mesmas posições */}
@@ -1017,7 +1003,7 @@ export default function FrotasPageSupabase() {
                     <div className="flex flex-col gap-0.5">
                       <span className="text-muted-foreground">Diferença</span>
                       <span className={`font-medium ${
-                        !hasActivity || !est ? "text-foreground"
+                        !geraAlerta || !hasActivity || !est ? "text-foreground"
                         : est.diferenca >= 0 ? "text-success" : "text-destructive"
                       }`}>
                         {hasActivity && est
@@ -1074,7 +1060,7 @@ export default function FrotasPageSupabase() {
 
                 {/* 7. Botões de ação — sempre no rodapé */}
                 <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2 mt-auto">
-                  {frota.alerta_ativo && (
+                  {frota.gera_alerta !== false && frota.alerta_ativo && (
                     <button
                       onClick={() => { setModalTratarFrota(frota); setJustificativaAlerta(""); }}
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-warning/10 border border-warning/30 text-warning hover:bg-warning/20 transition"
@@ -1319,7 +1305,7 @@ export default function FrotasPageSupabase() {
               </div>
 
               {/* Ativo */}
-              {modal === "edit" && (
+              {(
                 <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50 border border-border">
                   <span className="text-sm font-medium text-foreground">Veículo ativo</span>
                   <button
@@ -1331,6 +1317,18 @@ export default function FrotasPageSupabase() {
                   </button>
                 </div>
               )}
+
+              <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50 border border-border">
+                <div>
+                  <label htmlFor="frota-gera-alerta" className="text-sm font-medium text-foreground">Gera Alerta</label>
+                  <p className="text-xs text-muted-foreground">Alertas de consumo de combustível e apontamento de KM.</p>
+                </div>
+                <button id="frota-gera-alerta" type="button" role="switch" aria-checked={form.gera_alerta}
+                  onClick={() => setForm({ ...form, gera_alerta: !form.gera_alerta })}
+                  className={`shrink-0 ml-3 w-11 h-6 rounded-full transition-colors relative ${form.gera_alerta ? "bg-success" : "bg-muted-foreground/30"}`}>
+                  <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${form.gera_alerta ? "left-5" : "left-0.5"}`} />
+                </button>
+              </div>
 
               {/* Buttons */}
               <div className="flex justify-end gap-2 pt-1">
@@ -1483,7 +1481,7 @@ export default function FrotasPageSupabase() {
                   <div className="rounded-lg bg-muted/50 border border-border p-2.5 flex flex-col gap-0.5">
                     <span className="text-muted-foreground">Diferença</span>
                     <span className={`font-semibold ${
-                      indicadoresApontamentos.diferenca != null && indicadoresApontamentos.diferenca !== 0
+                      modalApontamentosFrota.gera_alerta !== false && indicadoresApontamentos.diferenca != null && indicadoresApontamentos.diferenca !== 0
                         ? "text-destructive"
                         : "text-foreground"
                     }`}>
@@ -1495,7 +1493,7 @@ export default function FrotasPageSupabase() {
                 </div>
 
                 {/* Conferência: soma dos km percorridos vs. intervalo físico coberto pelos apontamentos. */}
-                {indicadoresApontamentos.diferenca != null && (
+                {modalApontamentosFrota.gera_alerta !== false && indicadoresApontamentos.diferenca != null && (
                   <div className={`flex items-start gap-1.5 text-xs font-medium rounded-md px-2.5 py-2 border ${
                     indicadoresApontamentos.diferenca === 0
                       ? "text-success bg-success/10 border-success/20"

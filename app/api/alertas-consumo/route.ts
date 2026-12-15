@@ -285,11 +285,11 @@ export async function GET(req: Request) {
     const supabase = getServiceClient();
     let query = supabase
       .from("alertas_consumo")
-      .select("*")
+      .select("*, frota:frotas!inner(gera_alerta)")
       .order("data", { ascending: false });
 
     if (frotaId) query = query.eq("frota_id", frotaId);
-    if (apenasAtivos) query = query.eq("ativo", true);
+    if (apenasAtivos) query = query.eq("ativo", true).eq("frota.gera_alerta", true);
 
     const { data, error } = await query;
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });

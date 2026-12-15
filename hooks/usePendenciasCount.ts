@@ -1,5 +1,6 @@
 "use client";
 
+import { ocorrenciasFrota } from "@/lib/frota-alertas";
 import { useMemo } from "react";
 import { useDespesas, useControleKm, useFrotas } from "@/lib/supabase/hooks";
 import { useAppStore } from "@/lib/store";
@@ -77,7 +78,7 @@ export function usePendenciasCount(): PendenciasCount {
 
     // Consumo: frotas com alerta_ativo === true persistido no banco (só gestor/admin)
     const consumo = isGestorOuAdmin
-      ? frotas.filter((f) => f.alerta_ativo === true).length
+      ? frotas.filter((f) => ocorrenciasFrota(f, apontamentosKm) > 0).length
       : 0;
 
     // Predicado: despesa pendente de ação do colaborador
@@ -112,7 +113,7 @@ export function usePendenciasCount(): PendenciasCount {
       todasDespesas,
       total: aprovacao + financeiro + reembolso + consumo + minhasDespesas,
     };
-  }, [despesas, frotas, isGestorOuAdmin, isFinanceiroOuAdmin, currentUser?.id, perfil]);
+  }, [despesas, frotas, apontamentosKm, isGestorOuAdmin, isFinanceiroOuAdmin, currentUser?.id, perfil]);
 
   return counts;
 }
