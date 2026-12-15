@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { validarApontamentoIntervalo } from "@/lib/apontamento-intervalo";
+import { calcularLacunasKm } from "@/lib/frota-alertas";
+import type { ControleKm } from "@/lib/supabase/hooks";
 import { readAllPages } from "@/lib/supabase/paginate";
 import { createClient as createSessionClient } from "@/lib/supabase/server";
 import { createClient } from "@supabase/supabase-js";
@@ -168,4 +172,48 @@ export async function PATCH(request: Request) {
   }
 
   return NextResponse.json({ data });
+}
+
+// Cadastro retroativo: não usa iniciarKm, que encerraria viagens ainda abertas.
+export async function POST(request: Request) {
+  const session = await createSessionClient();
+  const { data: { user } } = await session.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+  const { data: profile } = await session.from("profiles").select("perfil,ativo").eq("id", user.id).single();
+  if (!profile?.ativo || !["gestor", "administrador"].includes(profile.perfil)) {
+    return NextResponse.json({ error: "Somente Gestor e Administrador podem adicionar apontamentos no intervalo." }, { status: 403 });
+  }
+  if (!supabaseServiceKey) return NextResponse.json({ error: "Configuração do servidor incompleta" }, { status: 500 });
+  let payload: ReturnType<typeof validarApontamentoIntervalo>;
+  try {
+    payload = validarApontamentoIntervalo(await request.json());
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Dados inválidos" }, { status: 400 });
+  }
+  const admin = createClient(supabaseUrl, supabaseServiceKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  try {
+    const { data: funcionario, error: erroFuncionario } = await admin.from("profiles").select("id").eq("id", payload.usuario_id).maybeSingle();
+    if (erroFuncionario) throw erroFuncionario;
+    if (!funcionario) return NextResponse.json({ error: "Funcionário não encontrado." }, { status: 400 });
+    const registros = await readAllPages((from, to) => admin.from("controle_km").select("*")
+      .eq("frota_id", payload.frota_id).order("id").range(from, to));
+    const lacuna = calcularLacunasKm(registros as ControleKm[]).find(l => l.kmInicio === payload.km_inicial && l.kmFim === payload.km_final);
+    if (!lacuna) {
+      return NextResponse.json({ error: "O intervalo já está coberto ou foi alterado. Atualize o histórico e selecione a lacuna novamente." }, { status: 409 });
+    }
+    // Uma mesma lacuna tem sempre o mesmo ID, evitando cadastro duplicado em cliques simultâneos.
+    const hash = createHash("sha256").update(JSON.stringify([payload.frota_id, payload.km_inicial, payload.km_final])).digest("hex");
+    const id = hash.slice(0, 8) + "-" + hash.slice(8, 12) + "-5" + hash.slice(13, 16) + "-8" + hash.slice(17, 20) + "-" + hash.slice(20, 32);
+    const { data, error } = await admin.from("controle_km").insert({ id, ...payload }).select().single();
+    if (error?.code === "23505") return NextResponse.json({ error: "Este intervalo já foi cadastrado. Atualize o histórico." }, { status: 409 });
+    if (error) throw error;
+    const { error: auditError } = await admin.from("auditoria").insert({
+      user_id: user.id, acao: "CREATE", entidade: "controle_km", entidade_id: id,
+      detalhes: JSON.stringify({ origem: "intervalo_nao_coberto", ...payload }),
+    });
+    if (auditError) console.error("[controle-km] Falha ao registrar auditoria do apontamento", id);
+    return NextResponse.json({ data }, { status: 201 });
+  } catch {
+    return NextResponse.json({ error: "Não foi possível salvar o apontamento. Tente novamente." }, { status: 500 });
+  }
 }

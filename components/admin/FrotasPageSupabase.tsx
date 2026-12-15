@@ -1,5 +1,6 @@
 "use client";
 
+import AdicionarApontamentoIntervalo from "./AdicionarApontamentoIntervalo";
 import { analisarApontamentos, calcularLacunasKm, ocorrenciasFrota, ordenarApontamentosPorKm, resumirCoberturaKm } from "@/lib/frota-alertas";
 
 import { useState, useEffect, useMemo, Fragment } from "react";
@@ -158,6 +159,7 @@ export default function FrotasPageSupabase() {
   // já carregados nesta página para os cálculos de estimativa/alerta.
   const [modalApontamentosFrota, setModalApontamentosFrota] = useState<Frota | null>(null);
   const [modalAbastecimentosFrota, setModalAbastecimentosFrota] = useState<Frota | null>(null);
+  const [novoIntervalo, setNovoIntervalo] = useState<{ kmInicio: number; kmFim: number; usuarioId: string } | null>(null);
   const [ordemApontamentos, setOrdemApontamentos] = useState<"km" | "data">("km");
 
   const apontamentosDaFrota = useMemo(() => {
@@ -1549,11 +1551,9 @@ export default function FrotasPageSupabase() {
                       )}
                     </div>
 
-                    {/* Lacuna de KM: intervalo entre este apontamento e o anterior (mais
-                        antigo, exibido a seguir) que não foi coberto por nenhum registro.
-                        Estrutura preparada para receber futuramente uma ação de "Tratar". */}
+                    {/* Intervalo não coberto, com cadastro de apontamento retroativo. */}
                     {lacuna && (
-                      <div className="flex items-center gap-2 rounded-md border border-dashed border-warning/50 bg-warning/10 px-3 py-1.5">
+                      <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed border-warning/50 bg-warning/10 px-3 py-2">
                         <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0" />
                         <div className="flex flex-col gap-0 min-w-0">
                           <span className="text-xs font-semibold text-warning leading-tight">
@@ -1563,7 +1563,15 @@ export default function FrotasPageSupabase() {
                             {lacuna.kmInicio.toLocaleString("pt-BR")} → {lacuna.kmFim.toLocaleString("pt-BR")}
                           </span>
                         </div>
-                        {/* TODO: ação "Tratar" — sem tratativa implementada por ora. */}
+                        {isGestorOuAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => setNovoIntervalo({ kmInicio: lacuna.kmInicio, kmFim: lacuna.kmFim, usuarioId: a.usuario_id })}
+                            className="ml-auto flex items-center gap-1.5 rounded-lg border border-warning/40 bg-background px-3 py-2 text-xs font-medium text-foreground hover:bg-warning/10 transition"
+                          >
+                            <Plus className="h-3.5 w-3.5" /> Adicionar apontamento
+                          </button>
+                        )}
                       </div>
                     )}
                     </Fragment>
@@ -1582,6 +1590,18 @@ export default function FrotasPageSupabase() {
             </div>
           </div>
         </div>
+      )}
+
+      {novoIntervalo && modalApontamentosFrota && isGestorOuAdmin && (
+        <AdicionarApontamentoIntervalo
+          frota={modalApontamentosFrota}
+          intervalo={novoIntervalo}
+          funcionarios={profiles}
+          onClose={() => setNovoIntervalo(null)}
+          onSaved={async () => {
+            await Promise.all([swrMutate("controle_km"), swrMutate("frotas")]);
+          }}
+        />
       )}
 
       {/* ── Modal Editar Apontamento (Gestor/Administrador) ── */}
