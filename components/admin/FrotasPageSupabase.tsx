@@ -1,6 +1,6 @@
 "use client";
 
-import { calcularLacunasKm, ocorrenciasFrota } from "@/lib/frota-alertas";
+import { analisarApontamentos, calcularLacunasKm, ocorrenciasFrota } from "@/lib/frota-alertas";
 
 import { useState, useEffect, useMemo, Fragment } from "react";
 import { mutate as swrMutate } from "swr";
@@ -20,6 +20,7 @@ import {
   Loader2,
   CheckCircle2,
   AlertTriangle,
+  Info,
   ToggleLeft,
   ToggleRight,
   Clock,
@@ -187,67 +188,10 @@ export default function FrotasPageSupabase() {
     return { kmTotalPercorrido, menorKmInicial, maiorKmFinal, intervaloCoberto, diferenca };
   }, [apontamentosDaFrota, modalApontamentosFrota?.gera_alerta]);
 
-  // Detecta inconsistências entre apontamentos: sobreposição de período, retrocesso/gap
-  // de odômetro entre registros consecutivos, e KM final menor que o inicial no próprio
-  // registro. Calculado sobre todo o histórico do veículo carregado no modal.
-  const inconsistenciasPorId = useMemo(() => {
-    const mapa = new Map<string, string[]>();
-    if (modalApontamentosFrota?.gera_alerta === false || apontamentosDaFrota.length === 0) return mapa;
-
-    const cronologico = [...apontamentosDaFrota].sort(
-      (a, b) => new Date(a.data_inicio).getTime() - new Date(b.data_inicio).getTime(),
-    );
-
-    const addProblema = (id: string, msg: string) => {
-      const atual = mapa.get(id) ?? [];
-      atual.push(msg);
-      mapa.set(id, atual);
-    };
-
-    for (let i = 0; i < cronologico.length; i++) {
-      const atual = cronologico[i];
-
-      // KM final menor que KM inicial dentro do próprio registro
-      if (atual.km_final != null && atual.km_final < atual.km_inicial) {
-        addProblema(
-          atual.id,
-          `KM final (${atual.km_final.toLocaleString("pt-BR")}) é menor que o KM inicial (${atual.km_inicial.toLocaleString("pt-BR")})`,
-        );
-      }
-
-      // Apontamento em andamento há mais de 2 dias
-      if (atual.status !== "finalizado") {
-        const horas = (Date.now() - new Date(atual.data_inicio).getTime()) / 36e5;
-        if (horas > 48) {
-          addProblema(atual.id, "Apontamento em andamento há mais de 2 dias");
-        }
-      }
-
-      if (i === 0) continue;
-      const anterior = cronologico[i - 1];
-
-      // Sobreposição de período: início do atual antes do fim do anterior
-      if (anterior.data_fim) {
-        const inicioAtual = new Date(atual.data_inicio).getTime();
-        const fimAnterior = new Date(anterior.data_fim).getTime();
-        if (inicioAtual < fimAnterior) {
-          const dataAnteriorFmt = new Date(anterior.data_fim).toLocaleDateString("pt-BR");
-          addProblema(atual.id, `Sobrepõe período com apontamento de ${dataAnteriorFmt}`);
-          addProblema(anterior.id, `Sobrepõe período com apontamento de ${new Date(atual.data_inicio).toLocaleDateString("pt-BR")}`);
-        }
-      }
-
-      // Quebra de sequência de KM: KM inicial do atual é menor que o KM final do anterior
-      if (anterior.km_final != null && atual.km_inicial < anterior.km_final) {
-        addProblema(
-          atual.id,
-          `KM inicial (${atual.km_inicial.toLocaleString("pt-BR")}) é menor que o KM final do apontamento anterior (${anterior.km_final.toLocaleString("pt-BR")})`,
-        );
-      }
-    }
-
-    return mapa;
-  }, [apontamentosDaFrota, modalApontamentosFrota?.gera_alerta]);
+  const { inconsistencias: inconsistenciasPorId, informativos: informativosPorId } = useMemo(
+    () => analisarApontamentos(modalApontamentosFrota?.gera_alerta === false ? [] : apontamentosDaFrota),
+    [apontamentosDaFrota, modalApontamentosFrota?.gera_alerta],
+  );
 
   const totalInconsistencias = inconsistenciasPorId.size;
 
@@ -1541,6 +1485,7 @@ export default function FrotasPageSupabase() {
                   const usuario = profiles.find((p) => p.id === a.usuario_id);
                   const percorrido = a.km_percorrido ?? (a.km_final != null ? a.km_final - a.km_inicial : null);
                   const problemas = inconsistenciasPorId.get(a.id) ?? [];
+                  const informativos = informativosPorId.get(a.id) ?? [];
                   const lacuna = lacunasPorApontamentoId.get(a.id);
                   return (
                     <Fragment key={a.id}>
@@ -1591,6 +1536,16 @@ export default function FrotasPageSupabase() {
                       )}
                       {a.ocorrencia && (
                         <p className="text-xs text-destructive italic">Ocorrência: {a.ocorrencia}</p>
+                      )}
+                      {informativos.length > 0 && (
+                        <div className="mt-1 rounded-md bg-blue-50/60 border border-blue-200/60 p-2 flex flex-col gap-1">
+                          {informativos.map((msg, idx) => (
+                            <div key={idx} className="flex items-start gap-1.5 text-xs text-blue-700">
+                              <Info className="w-3 h-3 shrink-0 mt-0.5" />
+                              <span>Informativo: {msg}</span>
+                            </div>
+                          ))}
+                        </div>
                       )}
                       {problemas.length > 0 && (
                         <div className="mt-1 rounded-md bg-destructive/10 border border-destructive/20 p-2 flex flex-col gap-1">
