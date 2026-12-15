@@ -31,6 +31,7 @@ import {
   RefreshCw,
   Route,
   Fuel,
+  FileSpreadsheet,
 } from "lucide-react";
 
 function formatarDataHoraLacuna(valor: string | null) {
@@ -170,9 +171,13 @@ export default function FrotasPageSupabase() {
   const [novoIntervalo, setNovoIntervalo] = useState<{ kmInicio: number; kmFim: number; usuarioId: string } | null>(null);
   const [ordemApontamentos, setOrdemApontamentos] = useState<"km" | "data">("km");
   const [filtroHistorico, setFiltroHistorico] = useState<"todos" | "divergencias" | "intervalos">("todos");
+  const [exportandoApontamentos, setExportandoApontamentos] = useState(false);
+  const [erroExportacao, setErroExportacao] = useState("");
+
 
   useEffect(() => {
     setFiltroHistorico("todos");
+    setErroExportacao("");
   }, [modalApontamentosFrota?.id]);
 
 
@@ -188,6 +193,23 @@ export default function FrotasPageSupabase() {
     }
     return ordenarApontamentosPorKm(filtrados).reverse();
   }, [apontamentosKm, modalApontamentosFrota, periodoEfetivo?.ini, periodoEfetivo?.fim, ordemApontamentos]);
+
+  async function exportarApontamentos() {
+    if (!modalApontamentosFrota || exportandoApontamentos) return;
+    setExportandoApontamentos(true);
+    setErroExportacao("");
+    try {
+      const { baixarRelatorioApontamentos } = await import("@/lib/exportar-apontamentos");
+      baixarRelatorioApontamentos({
+        frota: modalApontamentosFrota, apontamentos: apontamentosDaFrota, funcionarios: profiles,
+        periodo: periodoEfetivo, ordem: ordemApontamentos,
+      });
+    } catch {
+      setErroExportacao("Não foi possível exportar o relatório. Tente novamente.");
+    } finally {
+      setExportandoApontamentos(false);
+    }
+  }
 
   const indicadoresApontamentos = useMemo(
     () => resumirCoberturaKm(apontamentosDaFrota),
@@ -1443,7 +1465,19 @@ export default function FrotasPageSupabase() {
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                onClick={exportarApontamentos}
+                disabled={exportandoApontamentos || apontamentosDaFrota.length === 0}
+                title="Exportar todos os apontamentos e lacunas do período selecionado"
+                className="ml-auto flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium text-foreground hover:bg-muted transition disabled:opacity-50"
+              >
+                {exportandoApontamentos ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4 text-green-700" />}
+                {exportandoApontamentos ? "Exportando..." : "Exportar Excel"}
+              </button>
             </div>
+
+            {erroExportacao && <p role="alert" className="px-6 pt-2 text-xs text-destructive">{erroExportacao}</p>}
 
             {apontamentosDaFrota.length > 0 && (
               <div className="px-6 pt-4 flex flex-col gap-2 shrink-0">
