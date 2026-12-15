@@ -161,6 +161,12 @@ export default function FrotasPageSupabase() {
   const [modalAbastecimentosFrota, setModalAbastecimentosFrota] = useState<Frota | null>(null);
   const [novoIntervalo, setNovoIntervalo] = useState<{ kmInicio: number; kmFim: number; usuarioId: string } | null>(null);
   const [ordemApontamentos, setOrdemApontamentos] = useState<"km" | "data">("km");
+  const [filtroHistorico, setFiltroHistorico] = useState<"todos" | "divergencias" | "intervalos">("todos");
+
+  useEffect(() => {
+    setFiltroHistorico("todos");
+  }, [modalApontamentosFrota?.id]);
+
 
   const apontamentosDaFrota = useMemo(() => {
     if (!modalApontamentosFrota) return [];
@@ -197,6 +203,13 @@ export default function FrotasPageSupabase() {
     }
     return mapa;
   }, [apontamentosDaFrota, modalApontamentosFrota?.gera_alerta]);
+
+  // Filtra apenas a apresentação; os cálculos continuam usando o período inteiro.
+  const itensHistorico = useMemo(() => apontamentosDaFrota.filter(a =>
+    filtroHistorico === "todos" ||
+    (filtroHistorico === "divergencias" && inconsistenciasPorId.has(a.id)) ||
+    (filtroHistorico === "intervalos" && lacunasPorApontamentoId.has(a.id)),
+  ), [apontamentosDaFrota, filtroHistorico, inconsistenciasPorId, lacunasPorApontamentoId]);
 
   // Total de ocorrências pendentes por veículo, exibido no indicador vermelho do
   // card ("⚠ N"): soma das lacunas de KM entre apontamentos (cada lacuna conta
@@ -1394,6 +1407,26 @@ export default function FrotasPageSupabase() {
                 <option value="km">KM — maior para menor</option>
                 <option value="data">Data do apontamento — mais recentes primeiro</option>
               </select>
+              <div role="group" aria-label="Filtrar histórico de apontamentos" className="flex flex-wrap gap-1 rounded-lg bg-muted/50 p-1">
+                {([
+                  { valor: "todos", nome: "Todos", quantidade: apontamentosDaFrota.length },
+                  { valor: "divergencias", nome: "Divergências", quantidade: totalInconsistencias },
+                  { valor: "intervalos", nome: "Intervalos sem apontamentos", quantidade: lacunasPorApontamentoId.size },
+                ] as const).map(({ valor, nome, quantidade }) => (
+                  <button
+                    key={valor}
+                    type="button"
+                    aria-pressed={filtroHistorico === valor}
+                    onClick={() => setFiltroHistorico(valor)}
+                    className={filtroHistorico === valor
+                      ? "rounded-md px-3 py-2 text-xs font-medium transition bg-background text-primary shadow-sm"
+                      : "rounded-md px-3 py-2 text-xs font-medium transition text-muted-foreground hover:bg-background/60 hover:text-foreground"
+                    }
+                  >
+                    {nome} ({quantidade})
+                  </button>
+                ))}
+              </div>
             </div>
 
             {apontamentosDaFrota.length > 0 && (
@@ -1468,12 +1501,16 @@ export default function FrotasPageSupabase() {
             )}
 
             <div className="flex-1 min-h-0 overflow-y-auto p-6 pt-4 flex flex-col gap-3">
-              {apontamentosDaFrota.length === 0 ? (
+              {itensHistorico.length === 0 ? (
                 <p className="text-sm text-muted-foreground italic text-center py-8">
-                  Nenhum apontamento registrado para este veículo.
+                  {filtroHistorico === "divergencias"
+                    ? "Nenhuma divergência encontrada no período selecionado."
+                    : filtroHistorico === "intervalos"
+                      ? "Nenhum intervalo sem apontamento encontrado no período selecionado."
+                      : "Nenhum apontamento registrado para este veículo no período selecionado."}
                 </p>
               ) : (
-                apontamentosDaFrota.map((a: ControleKm) => {
+                itensHistorico.map((a: ControleKm) => {
                   const usuario = profiles.find((p) => p.id === a.usuario_id);
                   const percorrido = a.km_percorrido ?? (a.km_final != null ? a.km_final - a.km_inicial : null);
                   const problemas = inconsistenciasPorId.get(a.id) ?? [];
@@ -1481,6 +1518,7 @@ export default function FrotasPageSupabase() {
                   const lacuna = lacunasPorApontamentoId.get(a.id);
                   return (
                     <Fragment key={a.id}>
+                    {filtroHistorico !== "intervalos" && (
                     <div className={`border rounded-lg p-3 flex flex-col gap-1.5 text-sm ${
                       problemas.length > 0 ? "border-destructive/40" : "border-border"
                     }`}>
@@ -1550,9 +1588,10 @@ export default function FrotasPageSupabase() {
                         </div>
                       )}
                     </div>
+                    )}
 
                     {/* Intervalo não coberto, com cadastro de apontamento retroativo. */}
-                    {lacuna && (
+                    {lacuna && filtroHistorico !== "divergencias" && (
                       <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed border-warning/50 bg-warning/10 px-3 py-2">
                         <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0" />
                         <div className="flex flex-col gap-0 min-w-0">
