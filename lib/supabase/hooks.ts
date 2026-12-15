@@ -1588,14 +1588,21 @@ export function useControleKm(userId?: string) {
     return { error: null };
   };
 
-  const deleteControleKm = async (id: string) => {
-    const supabase = getSupabase();
-    if (!supabase) return { error: "Supabase não disponível" };
-    const { error } = await supabase.from("controle_km").delete().eq("id", id);
-    if (error) return { error: error.message };
-    mutate();
-    swrMutate("controle_km"); // invalida a chave global usada pelo FrotasPage
-    return { error: null };
+  const deleteControleKm = async (id: string, updatedAt?: string) => {
+    try {
+      const res = await fetch("/api/controle-km-admin", {
+        method: "DELETE", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, updated_at: updatedAt }),
+      });
+      const json = await res.json();
+      if (!res.ok) return { error: json.error || "Não foi possível remover o apontamento" };
+      void mutate();
+      void swrMutate("controle_km");
+      void swrMutate((key) => Array.isArray(key) && key[0] === "frotas");
+      return { error: null };
+    } catch {
+      return { error: "Não foi possível remover o apontamento" };
+    }
   };
 
   // Ajusta um apontamento já lançado (km_inicial, km_final, destino, motivo,

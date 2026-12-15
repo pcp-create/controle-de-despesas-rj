@@ -70,7 +70,7 @@ export default function FrotasPageSupabase() {
   const { frotas, isLoading, error: erroFrotas, addFrota, updateFrota, deleteFrota, mutate: mutateFrotas } = useFrotas();
   const currentUser = useAppStore((s) => s.currentUser);
   const { despesas } = useDespesas();
-  const { registros: apontamentosKm, editarKm } = useControleKm();
+  const { registros: apontamentosKm, editarKm, deleteControleKm } = useControleKm();
   const isGestorOuAdmin = currentUser?.perfil === "administrador" || currentUser?.perfil === "gestor";
   const { profiles } = useProfiles();
 
@@ -269,6 +269,20 @@ export default function FrotasPageSupabase() {
   // Edição inline de apontamento (Gestor/Administrador) — reaproveita editarKm() já usado
   // pela tela Controle de KM. Registra auditoria após salvar, o que o fluxo original não faz.
   const [editandoApontamento, setEditandoApontamento] = useState<ControleKm | null>(null);
+  const [removerApontamento, setRemoverApontamento] = useState<ControleKm | null>(null);
+  const [removendoApontamento, setRemovendoApontamento] = useState(false);
+  const [erroRemocaoApontamento, setErroRemocaoApontamento] = useState("");
+
+  async function confirmarRemocaoApontamento() {
+    if (!removerApontamento || !isGestorOuAdmin || removendoApontamento) return;
+    setRemovendoApontamento(true);
+    setErroRemocaoApontamento("");
+    const result = await deleteControleKm(removerApontamento.id, removerApontamento.updated_at);
+    setRemovendoApontamento(false);
+    if (result.error) { setErroRemocaoApontamento(result.error); return; }
+    setRemoverApontamento(null);
+  }
+
   const [editApontamentoForm, setEditApontamentoForm] = useState({
     frota_id: "",
     km_inicial: "",
@@ -1593,6 +1607,7 @@ export default function FrotasPageSupabase() {
                             {a.status === "finalizado" ? "Finalizado" : "Em andamento"}
                           </span>
                           {isGestorOuAdmin && (
+                            <>
                             <button
                               onClick={() => abrirEdicaoApontamento(a)}
                               className="p-1 rounded-md hover:bg-muted transition text-muted-foreground"
@@ -1600,6 +1615,16 @@ export default function FrotasPageSupabase() {
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => { setErroRemocaoApontamento(""); setRemoverApontamento(a); }}
+                              title="Remover apontamento"
+                              aria-label="Remover apontamento"
+                              className="p-1 rounded-md text-destructive hover:bg-destructive/10 transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                            </>
                           )}
                         </div>
                       </div>
@@ -1704,6 +1729,29 @@ export default function FrotasPageSupabase() {
             await Promise.all([swrMutate("controle_km"), swrMutate("frotas")]);
           }}
         />
+      )}
+
+      {removerApontamento && isGestorOuAdmin && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="remover-apontamento-titulo" aria-describedby="remover-apontamento-descricao" className="w-full max-w-md rounded-2xl border border-border bg-background p-5 shadow-xl flex flex-col gap-4">
+            <h2 id="remover-apontamento-titulo" className="font-semibold text-foreground">Remover apontamento?</h2>
+            <div className="rounded-lg border border-border bg-muted/50 p-3 text-sm flex flex-col gap-1">
+              <span className="font-medium">{profiles.find(p => p.id === removerApontamento.usuario_id)?.nome ?? "—"}</span>
+              <span>{frotas.find(f => f.id === removerApontamento.frota_id)?.placa ?? "—"}</span>
+              <span>KM {removerApontamento.km_inicial.toLocaleString("pt-BR")} → {removerApontamento.km_final?.toLocaleString("pt-BR") ?? "Em andamento"}</span>
+              <span className="text-xs text-muted-foreground">{new Date(removerApontamento.data_inicio).toLocaleString("pt-BR")}</span>
+            </div>
+            <p id="remover-apontamento-descricao" className="text-sm text-muted-foreground">O registro será removido do histórico. Os dados originais e o responsável pela remoção ficarão registrados na auditoria.</p>
+            {erroRemocaoApontamento && <p role="alert" className="text-sm text-destructive">{erroRemocaoApontamento}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" disabled={removendoApontamento} onClick={() => setRemoverApontamento(null)} className="px-4 py-2 rounded-lg border border-border text-sm">Cancelar</button>
+              <button type="button" disabled={removendoApontamento} onClick={confirmarRemocaoApontamento} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-destructive text-white text-sm disabled:opacity-50">
+                {removendoApontamento ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                {removendoApontamento ? "Removendo..." : "Remover"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* ── Modal Editar Apontamento (Gestor/Administrador) ── */}

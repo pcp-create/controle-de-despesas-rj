@@ -224,3 +224,41 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Não foi possível salvar o apontamento. Tente novamente." }, { status: 500 });
   }
 }
+
+// Guarda o registro completo na auditoria antes da remoção definitiva.
+export async function DELETE(request: Request) {
+  const session = await createSessionClient();
+  const { data: { user } } = await session.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+  const { data: profile } = await session.from("profiles").select("perfil,ativo").eq("id", user.id).single();
+  if (!profile?.ativo || !["gestor", "administrador"].includes(profile.perfil)) {
+    return NextResponse.json({ error: "Sem permissão para remover apontamentos" }, { status: 403 });
+  }
+  if (!supabaseServiceKey) return NextResponse.json({ error: "Configuração do servidor incompleta" }, { status: 500 });
+  let body;
+  try { body = await request.json(); } catch { return NextResponse.json({ error: "Dados inválidos" }, { status: 400 }); }
+  if (typeof body?.id !== "string" || !body.id.trim()) return NextResponse.json({ error: "Informe o apontamento" }, { status: 400 });
+  const admin = createClient(supabaseUrl, supabaseServiceKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  const { data: original, error: readError } = await admin.from("controle_km").select("*").eq("id", body.id).maybeSingle();
+  if (readError) return NextResponse.json({ error: "Não foi possível consultar o apontamento" }, { status: 500 });
+  if (!original) return NextResponse.json({ error: "Apontamento não encontrado. Atualize o histórico." }, { status: 404 });
+  if (body.updated_at && body.updated_at !== original.updated_at) {
+    return NextResponse.json({ error: "Este apontamento foi alterado. Atualize o histórico antes de remover." }, { status: 409 });
+  }
+  const detalhes = { origem: "remocao_apontamento", original };
+  const { data: audit, error: auditError } = await admin.from("auditoria").insert({
+    user_id: user.id, acao: "DELETE", entidade: "controle_km", entidade_id: original.id,
+    detalhes: JSON.stringify({ ...detalhes, fase: "PREPARADO" }),
+  }).select("id").single();
+  if (auditError || !audit) return NextResponse.json({ error: "Não foi possível registrar a auditoria. O apontamento não foi removido." }, { status: 500 });
+  const { data: removed, error: deleteError } = await admin.from("controle_km").delete()
+    .eq("id", original.id).eq("updated_at", original.updated_at).select("id");
+  const concluido = !deleteError && removed?.length === 1;
+  const { error: logError } = await admin.from("auditoria").update({
+    detalhes: JSON.stringify({ ...detalhes, fase: concluido ? "CONCLUIDO" : "NAO_REMOVIDO" }),
+  }).eq("id", audit.id);
+  if (logError) console.error("[controle-km] Falha ao atualizar auditoria de exclusão", audit.id);
+  if (!concluido) return NextResponse.json({ error: deleteError ? "Não foi possível remover o apontamento." : "O apontamento foi alterado por outra operação. Atualize o histórico." }, { status: deleteError ? 500 : 409 });
+  await recalcularKmFrota(admin, original.frota_id);
+  return NextResponse.json({ success: true });
+}
