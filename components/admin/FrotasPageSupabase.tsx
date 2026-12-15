@@ -273,6 +273,7 @@ export default function FrotasPageSupabase() {
   // pela tela Controle de KM. Registra auditoria após salvar, o que o fluxo original não faz.
   const [editandoApontamento, setEditandoApontamento] = useState<ControleKm | null>(null);
   const [editApontamentoForm, setEditApontamentoForm] = useState({
+    frota_id: "",
     km_inicial: "",
     km_final: "",
     destino: "",
@@ -287,6 +288,7 @@ export default function FrotasPageSupabase() {
   function abrirEdicaoApontamento(a: ControleKm) {
     setEditandoApontamento(a);
     setEditApontamentoForm({
+      frota_id: a.frota_id,
       km_inicial: String(a.km_inicial ?? ""),
       km_final: a.km_final != null ? String(a.km_final) : "",
       destino: a.destino ?? "",
@@ -300,6 +302,9 @@ export default function FrotasPageSupabase() {
 
   function validarEdicaoApontamento() {
     const e: Record<string, string> = {};
+    if (!frotas.some(f => f.id === editApontamentoForm.frota_id)) {
+      e.frota_id = "Selecione um veículo válido";
+    }
     if (!editApontamentoForm.km_inicial.trim() || isNaN(Number(editApontamentoForm.km_inicial)) || Number(editApontamentoForm.km_inicial) < 0) {
       e.km_inicial = "Informe o KM inicial válido";
     }
@@ -324,6 +329,7 @@ export default function FrotasPageSupabase() {
 
     setSalvandoApontamento(true);
     const payload = {
+      frota_id: editApontamentoForm.frota_id,
       km_inicial: Number(editApontamentoForm.km_inicial),
       km_final: editApontamentoForm.km_final.trim() ? Number(editApontamentoForm.km_final) : null,
       destino: editApontamentoForm.destino,
@@ -341,6 +347,10 @@ export default function FrotasPageSupabase() {
 
     // Auditoria: registra valores antigo → novo dos campos alterados
     const mudancas: string[] = [];
+    if (editandoApontamento.frota_id !== payload.frota_id) {
+      mudancas.push("veículo: " + editandoApontamento.frota_id + " → " + payload.frota_id);
+    }
+    void mutateFrotas();
     if (Number(editandoApontamento.km_inicial) !== payload.km_inicial) {
       mudancas.push(`km_inicial: ${editandoApontamento.km_inicial} → ${payload.km_inicial}`);
     }
@@ -1432,7 +1442,8 @@ export default function FrotasPageSupabase() {
               </button>
             </div>
 
-            <div className="px-6 pt-3 flex flex-wrap items-center gap-2 shrink-0">
+            <div className="px-6 pt-3 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start shrink-0">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
               <label htmlFor="ordem-apontamentos" className="text-xs font-medium text-muted-foreground">
                 Ordenar por
               </label>
@@ -1440,7 +1451,7 @@ export default function FrotasPageSupabase() {
                 id="ordem-apontamentos"
                 value={ordemApontamentos}
                 onChange={(e) => setOrdemApontamentos(e.target.value as "km" | "data")}
-                className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground"
+                className="min-w-0 max-w-full sm:w-48 rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground"
               >
                 <option value="km">KM — maior para menor</option>
                 <option value="data">Data do apontamento — mais recentes primeiro</option>
@@ -1465,12 +1476,13 @@ export default function FrotasPageSupabase() {
                   </button>
                 ))}
               </div>
+              </div>
               <button
                 type="button"
                 onClick={exportarApontamentos}
                 disabled={exportandoApontamentos || apontamentosDaFrota.length === 0}
                 title="Exportar todos os apontamentos e lacunas do período selecionado"
-                className="ml-auto flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium text-foreground hover:bg-muted transition disabled:opacity-50"
+                className="flex shrink-0 items-center justify-center gap-1.5 self-start whitespace-nowrap rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium text-foreground hover:bg-muted transition disabled:opacity-50"
               >
                 {exportandoApontamentos ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4 text-green-700" />}
                 {exportandoApontamentos ? "Exportando..." : "Exportar Excel"}
@@ -1744,6 +1756,24 @@ export default function FrotasPageSupabase() {
             )}
 
             <form onSubmit={salvarEdicaoApontamento} className="p-5 flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="editar-apontamento-veiculo" className="text-sm font-medium text-foreground">
+                  Veículo <span className="text-destructive">*</span>
+                </label>
+                <select
+                  id="editar-apontamento-veiculo"
+                  required
+                  value={editApontamentoForm.frota_id}
+                  onChange={(e) => setEditApontamentoForm({ ...editApontamentoForm, frota_id: e.target.value })}
+                  className="w-full min-w-0 px-3 py-2.5 rounded-lg border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value="">Selecione um veículo</option>
+                  {[...frotas].sort((a, b) => a.placa.localeCompare(b.placa, "pt-BR")).map(f => (
+                    <option key={f.id} value={f.id}>{f.placa} — {f.modelo}{f.ativo ? "" : " (Inativo)"}</option>
+                  ))}
+                </select>
+                {editApontamentoErrors.frota_id && <span className="text-xs text-destructive">{editApontamentoErrors.frota_id}</span>}
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-sm font-medium text-foreground">

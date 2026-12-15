@@ -75,6 +75,13 @@ async function recalcularKmFrota(admin: AdminClient, frotaId: string) {
 // Quando o veículo ou o KM mudam, recalcula a quilometragem dos veículos
 // envolvidos (o anterior e o novo).
 export async function PATCH(request: Request) {
+  const session = await createSessionClient();
+  const { data: { user } } = await session.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+  const { data: profile } = await session.from("profiles").select("perfil,ativo").eq("id", user.id).single();
+  if (!profile?.ativo || !["gestor", "administrador"].includes(profile.perfil)) {
+    return NextResponse.json({ error: "Sem permissão para ajustar apontamentos" }, { status: 403 });
+  }
   if (!supabaseServiceKey) {
     return NextResponse.json(
       { error: "Configuração do servidor incompleta" },
