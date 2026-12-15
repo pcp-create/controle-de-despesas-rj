@@ -1,7 +1,7 @@
 "use client";
 
 import AdicionarApontamentoIntervalo from "./AdicionarApontamentoIntervalo";
-import { analisarApontamentos, calcularLacunasKm, ocorrenciasFrota, ordenarApontamentosPorKm, resumirCoberturaKm } from "@/lib/frota-alertas";
+import { analisarApontamentos, calcularLacunasKm, contarPendenciasFrota, ordenarApontamentosPorKm, resumirCoberturaKm } from "@/lib/frota-alertas";
 
 import { useState, useEffect, useMemo, Fragment } from "react";
 import { mutate as swrMutate } from "swr";
@@ -249,11 +249,8 @@ export default function FrotasPageSupabase() {
     (filtroHistorico === "intervalos" && lacunasPorApontamentoId.has(a.id)),
   ), [apontamentosDaFrota, filtroHistorico, inconsistenciasPorId, lacunasPorApontamentoId]);
 
-  // Total de ocorrências pendentes por veículo, exibido no indicador vermelho do
-  // card ("⚠ N"): soma das lacunas de KM entre apontamentos (cada lacuna conta
-  // como 1 ocorrência, independente da quantidade de km) + 1 se houver alerta de
-  // consumo ativo. Calculado sobre TODO o histórico do veículo (sem filtro de
-  // período). Alertas persistidos continuam históricos; os modais seguem o filtro.
+  // Pendências de todo o histórico: divergências e alertas de consumo em vermelho;
+  // lacunas de KM em amarelo. A preferência Gera Alerta vale para as duas categorias.
   const ocorrenciasPorFrota = useMemo(() => {
     const apontamentosPorFrotaId = new Map<string, ControleKm[]>();
     for (const a of apontamentosKm) {
@@ -262,9 +259,9 @@ export default function FrotasPageSupabase() {
       apontamentosPorFrotaId.set(a.frota_id, lista);
     }
 
-    const mapa = new Map<string, number>();
+    const mapa = new Map<string, ReturnType<typeof contarPendenciasFrota>>();
     for (const frota of frotas) {
-      mapa.set(frota.id, ocorrenciasFrota(frota, apontamentosPorFrotaId.get(frota.id) ?? []));
+      mapa.set(frota.id, contarPendenciasFrota(frota, apontamentosPorFrotaId.get(frota.id) ?? []));
     }
     return mapa;
   }, [apontamentosKm, frotas]);
@@ -471,7 +468,8 @@ export default function FrotasPageSupabase() {
 
   const frostasFiltradas = frotas.filter((f) => {
     const matchAtivo = showAtivos ? f.ativo : !f.ativo;
-    const qtdOcorrencias = ocorrenciasPorFrota.get(f.id) ?? 0;
+    const pendencias = ocorrenciasPorFrota.get(f.id);
+    const qtdOcorrencias = (pendencias?.divergencias ?? 0) + (pendencias?.lacunas ?? 0);
     const matchPendencias =
       filtroPendencias === "todos" ? true : filtroPendencias === "com" ? qtdOcorrencias > 0 : qtdOcorrencias === 0;
     const term = search.toLowerCase();
@@ -817,7 +815,7 @@ export default function FrotasPageSupabase() {
               ? `${frota.km_media_litro.toFixed(1).replace(".", ",")} km/L`
               : "Não cadastrado";
 
-            const ocorrencias = ocorrenciasPorFrota.get(frota.id) ?? 0;
+            const pendencias = ocorrenciasPorFrota.get(frota.id) ?? { divergencias: 0, lacunas: 0 };
 
             return (
               <div key={frota.id} className="bg-white rounded-xl border border-border p-4 flex flex-col gap-3 h-full">
@@ -834,27 +832,27 @@ export default function FrotasPageSupabase() {
                     </div>
                   </div>
                   <div className="flex items-center flex-wrap justify-end gap-1.5 shrink-0">
-                    {frota.gera_alerta !== false && frota.alerta_ativo && (
-                      <span
-                        className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium bg-warning/10 text-warning"
-                        title={frota.ultimo_calculo_percentual != null
-                          ? `KM apontado: ${Math.round((frota.ultimo_calculo_percentual ?? 0) * 100)}% do esperado`
-                          : "Apontamentos de KM insuficientes"}
-                      >
-                        <AlertTriangle className="w-3 h-3" />
-                        Alerta
-                      </span>
-                    )}
                     <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${frota.ativo ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
                       {frota.ativo ? "Ativo" : "Inativo"}
                     </span>
-                    {ocorrencias > 0 && (
+                    {pendencias.divergencias > 0 && (
                       <span
-                        title="Pendências identificadas neste veículo"
+                        title={"Divergências em todo o histórico: " + (pendencias.divergencias - (frota.alerta_ativo ? 1 : 0)) + " apontamento(s)" + (frota.alerta_ativo ? " e 1 alerta de consumo" : "")}
+                        aria-label={pendencias.divergencias + " divergência(s) neste veículo"}
                         className="flex items-center gap-0.5 text-xs px-2 py-0.5 rounded-full font-medium bg-destructive/10 text-destructive"
                       >
                         <AlertTriangle className="w-3 h-3" />
-                        {ocorrencias}
+                        {pendencias.divergencias}
+                      </span>
+                    )}
+                    {pendencias.lacunas > 0 && (
+                      <span
+                        title={pendencias.lacunas + " intervalo(s) sem apontamento em todo o histórico"}
+                        aria-label={pendencias.lacunas + " lacuna(s) de KM neste veículo"}
+                        className="flex items-center gap-0.5 text-xs px-2 py-0.5 rounded-full font-medium bg-yellow-100/80 text-yellow-700"
+                      >
+                        <Route className="w-3 h-3" />
+                        {pendencias.lacunas}
                       </span>
                     )}
                   </div>

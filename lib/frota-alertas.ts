@@ -47,9 +47,18 @@ export function resumirCoberturaKm(apontamentos: ControleKm[]) {
   };
 }
 
+export function contarPendenciasFrota(frota: Pick<Frota, 'id' | 'alerta_ativo' | 'gera_alerta'>, apontamentos: ControleKm[]) {
+  if (frota.gera_alerta === false) return { divergencias: 0, lacunas: 0 };
+  const registros = apontamentos.filter(a => a.frota_id === frota.id);
+  return {
+    divergencias: analisarApontamentos(registros).inconsistencias.size + (frota.alerta_ativo ? 1 : 0),
+    lacunas: calcularLacunasKm(registros).length,
+  };
+}
+
 export function ocorrenciasFrota(frota: Pick<Frota, 'id' | 'alerta_ativo' | 'gera_alerta'>, apontamentos: ControleKm[]): number {
-  if (frota.gera_alerta === false) return 0;
-  return calcularLacunasKm(apontamentos.filter(a => a.frota_id === frota.id)).length + (frota.alerta_ativo ? 1 : 0);
+  const pendencias = contarPendenciasFrota(frota, apontamentos);
+  return pendencias.divergencias + pendencias.lacunas;
 }
 
 // Sobreposição temporal é informativa; problemas de KM permanecem inconsistências.

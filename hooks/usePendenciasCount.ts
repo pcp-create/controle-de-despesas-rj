@@ -76,7 +76,7 @@ export function usePendenciasCount(): PendenciasCount {
         ).length
       : 0;
 
-    // Consumo: frotas com alerta_ativo === true persistido no banco (só gestor/admin)
+    // Frotas com divergências, alerta de consumo ou lacunas habilitadas (só gestor/admin).
     const consumo = isGestorOuAdmin
       ? frotas.filter((f) => ocorrenciasFrota(f, apontamentosKm) > 0).length
       : 0;

@@ -59,3 +59,26 @@ test('zero-distance entry at the start of a covered stretch does not create the 
  assert.equal(mod.calcularLacunasKm(rows).length,0);
  assert.equal(mod.resumirCoberturaKm(rows).diferenca,0);
 });
+test('red divergences and yellow gaps are counted independently',()=>{
+ const rows=[
+  {...registro('a',100,120),frota_id:'f',data_inicio:'2026-09-02T10:00:00Z'},
+  {...registro('b',110,130),frota_id:'f',data_inicio:'2026-09-02T12:00:00Z'},
+  {...registro('c',140,150),frota_id:'f',data_inicio:'2026-09-02T14:00:00Z'},
+ ];
+ const counts=mod.contarPendenciasFrota({id:'f',alerta_ativo:true},rows);
+ assert.equal(counts.divergencias,2); // one affected trip plus the fuel alert
+ assert.equal(counts.lacunas,1);
+ assert.equal(mod.ocorrenciasFrota({id:'f',alerta_ativo:true},rows),3);
+ const disabled=mod.contarPendenciasFrota({id:'f',alerta_ativo:true,gera_alerta:false},rows);
+ assert.equal(disabled.divergencias,0);
+ assert.equal(disabled.lacunas,0);
+});
+test('informational time overlaps do not create red divergence badges',()=>{
+ const rows=[
+  {...registro('a',100,120),frota_id:'f',data_inicio:'2026-09-02T10:00:00Z',data_fim:'2026-09-02T13:00:00Z'},
+  {...registro('b',120,140),frota_id:'f',data_inicio:'2026-09-02T12:00:00Z',data_fim:'2026-09-02T14:00:00Z'},
+ ];
+ const counts=mod.contarPendenciasFrota({id:'f',alerta_ativo:false},rows);
+ assert.equal(counts.divergencias,0);
+ assert.equal(counts.lacunas,0);
+});
