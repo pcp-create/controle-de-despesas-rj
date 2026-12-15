@@ -158,13 +158,20 @@ export default function FrotasPageSupabase() {
   // já carregados nesta página para os cálculos de estimativa/alerta.
   const [modalApontamentosFrota, setModalApontamentosFrota] = useState<Frota | null>(null);
   const [modalAbastecimentosFrota, setModalAbastecimentosFrota] = useState<Frota | null>(null);
+  const [ordemApontamentos, setOrdemApontamentos] = useState<"km" | "data">("km");
 
   const apontamentosDaFrota = useMemo(() => {
     if (!modalApontamentosFrota) return [];
-    return ordenarApontamentosPorKm(apontamentosKm.filter(
+    const filtrados = apontamentosKm.filter(
       (a: ControleKm) => a.frota_id === modalApontamentosFrota.id && dentroPeriodoFrota(diaApontamentoFrota(a), periodoEfetivo?.ini, periodoEfetivo?.fim),
-    )).reverse();
-  }, [apontamentosKm, modalApontamentosFrota, periodoEfetivo?.ini, periodoEfetivo?.fim]);
+    );
+    if (ordemApontamentos === "data") {
+      return filtrados.sort((a, b) =>
+        new Date(b.data_inicio).getTime() - new Date(a.data_inicio).getTime() || a.id.localeCompare(b.id),
+      );
+    }
+    return ordenarApontamentosPorKm(filtrados).reverse();
+  }, [apontamentosKm, modalApontamentosFrota, periodoEfetivo?.ini, periodoEfetivo?.fim, ordemApontamentos]);
 
   const indicadoresApontamentos = useMemo(
     () => resumirCoberturaKm(apontamentosDaFrota),
@@ -1361,7 +1368,7 @@ export default function FrotasPageSupabase() {
                 <p className="text-sm text-muted-foreground">
                   {modalApontamentosFrota.placa} — {modalApontamentosFrota.modelo}
                   <span className="block text-xs">{periodoEfetivo ? `${periodoEfetivo.ini.split('-').reverse().join('/')} a ${periodoEfetivo.fim.split('-').reverse().join('/')}` : 'Todo o histórico'}</span>
-                  <span className="block text-xs">Ordenado por KM, do maior para o menor</span>
+
                 </p>
               </div>
               <button
@@ -1370,6 +1377,21 @@ export default function FrotasPageSupabase() {
               >
                 <X className="w-4 h-4" />
               </button>
+            </div>
+
+            <div className="px-6 pt-3 flex flex-wrap items-center gap-2 shrink-0">
+              <label htmlFor="ordem-apontamentos" className="text-xs font-medium text-muted-foreground">
+                Ordenar por
+              </label>
+              <select
+                id="ordem-apontamentos"
+                value={ordemApontamentos}
+                onChange={(e) => setOrdemApontamentos(e.target.value as "km" | "data")}
+                className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground"
+              >
+                <option value="km">KM — maior para menor</option>
+                <option value="data">Data do apontamento — mais recentes primeiro</option>
+              </select>
             </div>
 
             {apontamentosDaFrota.length > 0 && (
@@ -1535,7 +1557,7 @@ export default function FrotasPageSupabase() {
                         <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0" />
                         <div className="flex flex-col gap-0 min-w-0">
                           <span className="text-xs font-semibold text-warning leading-tight">
-                            {lacuna.lacunaKm.toLocaleString("pt-BR")} km não apontados
+                            Lacuna de KM: {lacuna.lacunaKm.toLocaleString("pt-BR")} km não apontados
                           </span>
                           <span className="text-[11px] text-warning/80 leading-tight">
                             {lacuna.kmInicio.toLocaleString("pt-BR")} → {lacuna.kmFim.toLocaleString("pt-BR")}
