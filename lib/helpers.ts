@@ -79,7 +79,7 @@ export const statusGeralConfig: Record<StatusGeral, { label: string; color: stri
   enviado:             { label: "Enviado",             color: "bg-primary/10 text-primary border border-primary/20",              dot: "bg-primary" },
   aguardando_aprovacao:{ label: "Aguardando Aprovação",color: "bg-warning/10 text-warning border border-warning/20",              dot: "bg-warning" },
   aprovado:            { label: "Aprovado",            color: "bg-success/10 text-success border border-success/20",              dot: "bg-success" },
-  reprovado:           { label: "Reprovado",           color: "bg-destructive/10 text-destructive border border-destructive/20",  dot: "bg-destructive" },
+  reprovado:           { label: "Devolvido para ajuste", color: "bg-destructive/10 text-destructive border border-destructive/20",  dot: "bg-destructive" },
 };
 
 export const erpStatusLabel: Record<ERPStatus, string> = {
@@ -107,7 +107,7 @@ export const erpStatusColor: Record<ERPStatus, string> = {
 export const approvalStatusLabel: Record<ApprovalStatus, string> = {
   AguardandoGestor: "Aguardando Gestor",
   AprovadoGestor: "Aprovado",
-  Reprovado: "Reprovado",
+  Reprovado: "Devolvido para ajuste",
 };
 
 export const approvalStatusColor: Record<ApprovalStatus, string> = {

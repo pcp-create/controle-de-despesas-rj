@@ -278,6 +278,13 @@ export default function DespesaExpandida({
         </div>
       </div>
 
+      {d.valor_aprovado_empresa != null && (() => {
+        const itens = parcelas.length ? parcelas : [d];
+        const empresa = itens.reduce((soma, item) => soma + Number(item.valor_aprovado_empresa ?? 0), 0);
+        const desconto = itens.reduce((soma, item) => soma + Number(item.valor_desconto_funcionario ?? 0), 0);
+        return <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm"><strong>Aprovação parcial</strong><p>Pagamento pela empresa: {formatCurrency(empresa)}. Diferença para desconto em folha: {formatCurrency(desconto)}.</p></div>;
+      })()}
+
       {/* ── SEÇÃO 2: PAGAMENTO ─────────────────────────────────────── */}
       <div>
         <SectionTitle icon={<CreditCard className="w-3.5 h-3.5" />} label="Pagamento" />
@@ -409,7 +416,7 @@ export default function DespesaExpandida({
             <div className="col-span-2 flex items-start gap-2 p-2.5 rounded-lg border bg-destructive/5 border-destructive/20 text-destructive text-xs">
               <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
               <div>
-                <p className="font-semibold">Reprovado por {gestor?.nome ?? "Gestor"} — {fmt(d.data_aprovacao)}</p>
+                <p className="font-semibold">Devolvido para ajuste por {gestor?.nome ?? "Gestor"} — {fmt(d.data_aprovacao)}</p>
                 {d.justificativa_reprovacao && (
                   <p className="mt-1 text-destructive/80">{d.justificativa_reprovacao}</p>
                 )}

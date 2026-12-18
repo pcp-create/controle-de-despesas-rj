@@ -89,6 +89,7 @@ export default function ExpenseDetails({
           <X />
         </button>
       </div>
+      {d.valor_aprovado_empresa != null && <p className="notice" role="status">Aprovação parcial. Pagamento pela empresa: {Number(d.valor_aprovado_empresa).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}. Diferença para desconto em folha: {Number(d.valor_desconto_funcionario || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}.</p>}
       <section>
         <h3>
           <Receipt size={18} />
@@ -200,7 +201,7 @@ export default function ExpenseDetails({
               : approved
                 ? "Aprovada"
                 : rejected
-                  ? "Reprovada"
+                  ? "Devolvida para ajuste"
                   : "Aguardando aprovação"}
             {!record.pending && (approved || rejected) && d.aprovador_nome && ` por ${String(d.aprovador_nome)}`}
           </strong>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useAppStore } from "@/lib/store";
+import { useDespesas } from "@/lib/supabase/hooks";
 import { useAuth } from "@/lib/supabase/auth-context";
 import { Menu, Bell, ChevronDown, LogOut, Lock, TrendingUp, Banknote, CheckSquare, Fuel } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
@@ -16,6 +17,8 @@ interface Props {
 export default function HeaderSupabase({ onMenuClick, onAlterarSenha, totalPendencias = 0, pendencias, onNavigate }: Props) {
   const { currentUser } = useAppStore();
   const { signOut } = useAuth();
+  const { despesas } = useDespesas(currentUser?.id);
+  const parciais = new Set(despesas.filter(d => d.tecnico_id === currentUser?.id && d.valor_aprovado_empresa != null).map(d => d.grupo_parcela_id ?? d.id)).size;
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
@@ -32,6 +35,7 @@ export default function HeaderSupabase({ onMenuClick, onAlterarSenha, totalPende
   }, [bellOpen]);
 
   const bellItems = [
+    { key: "minhas-despesas", icon: <Banknote className="w-4 h-4 text-warning" />, label: "Despesas com aprovação parcial", count: parciais },
     {
       key: "aprovacao",
       icon: <CheckSquare className="w-4 h-4 text-warning" />,
@@ -100,9 +104,9 @@ export default function HeaderSupabase({ onMenuClick, onAlterarSenha, totalPende
             aria-label="Notificações"
           >
             <Bell className="w-5 h-5" />
-            {totalPendencias > 0 && (
+            {totalPendencias + parciais > 0 && (
               <span className="absolute -top-0.5 -right-0.5 inline-flex items-center justify-center w-4 h-4 rounded-full bg-destructive text-white text-[9px] font-bold leading-none">
-                {totalPendencias > 99 ? "99+" : totalPendencias}
+                {totalPendencias + parciais > 99 ? "99+" : totalPendencias + parciais}
               </span>
             )}
           </button>

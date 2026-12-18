@@ -46,6 +46,9 @@ export interface Despesa {
   cliente: string;
   numero_os: string;
   valor: number;
+  valor_aprovado_empresa?: number | null;
+  valor_desconto_funcionario?: number | null;
+  competencia_desconto?: string | null;
   documento: string | null;
   observacao: string | null;
   comprovante_nome: string | null;

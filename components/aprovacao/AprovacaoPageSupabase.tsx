@@ -1,5 +1,7 @@
 "use client";
 
+import DescontosFolha from "@/components/despesas/DescontosFolha";
+import { MoneyInput } from "@/components/ui/money-input";
 import { motivoBloqueioAprovacao } from "@/lib/aprovacao-regras";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -19,13 +21,12 @@ import {
   ChevronDown,
   MessageSquare,
   Layers,
-  Undo2,
 } from "lucide-react";
 
 const statusAprovacaoConfig = {
   AguardandoGestor: { label: "Aguardando Aprovação", color: "bg-warning/10 text-warning" },
   AprovadoGestor:   { label: "Aprovado",             color: "bg-success/10 text-success" },
-  Reprovado:        { label: "Reprovado",             color: "bg-destructive/10 text-destructive" },
+  Reprovado:        { label: "Devolvido para ajuste", color: "bg-destructive/10 text-destructive" },
 };
 
 // ─── Tipo de agrupamento ──────────────────────────────────────────────────────
@@ -83,7 +84,9 @@ export default function AprovacaoPageSupabase() {
 
   const [reprovandoChave, setReprovandoChave] = useState<string | null>(null);
   const [justificativa, setJustificativa] = useState("");
-  const [revogandoChave, setRevogandoChave] = useState<string | null>(null);
+  const [parcialChave, setParcialChave] = useState<string | null>(null);
+  const [valorEmpresa, setValorEmpresa] = useState("");
+  const [salvandoParcial, setSalvandoParcial] = useState(false);
 
   const aprovacoesEmAndamento = useRef(new Set<string>());
   const [aprovando, setAprovando] = useState<Set<string>>(new Set());
@@ -178,8 +181,8 @@ export default function AprovacaoPageSupabase() {
     setFeedback(null);
     const ids = grupo.parcelas.map((p) => p.id);
     const campos = {
-      status_aprovacao: "AprovadoGestor",
-      status_erp: "AprovadoGestorERPAtualizado",
+      status_aprovacao: "AprovadoGestor" as const,
+      status_erp: "AprovadoGestorERPAtualizado" as const,
       gestor_aprovador_id: currentUser.id,
       data_aprovacao: new Date().toISOString(),
     };
@@ -228,7 +231,7 @@ export default function AprovacaoPageSupabase() {
   // Reprova todas as parcelas do grupo
   const handleReprovar = async (grupo: GrupoDespesa) => {
     if (!justificativa.trim()) {
-      setFeedback({ type: "error", msg: "Informe a justificativa da reprovação" });
+      setFeedback({ type: "error", msg: "Informe o motivo da devolução" });
       return;
     }
 
@@ -262,49 +265,38 @@ export default function AprovacaoPageSupabase() {
     });
 
     const msg = grupo.parcelado
-      ? `${grupo.numeroParcelas} parcelas reprovadas e retornadas ao solicitante`
-      : "Despesa reprovada e retornada ao solicitante";
+      ? `${grupo.numeroParcelas} parcelas devolvidas para ajuste`
+      : "Despesa devolvida para ajuste";
     setFeedback({ type: "success", msg });
     setReprovandoChave(null);
     setJustificativa("");
     await mutate();
   };
 
-  // Revoga a despesa de volta ao criador para edição
-  const handleRevogar = async (grupo: GrupoDespesa) => {
+  const handleAprovarParcial = async (grupo: GrupoDespesa) => {
+    if (salvandoParcial) return;
+    const valor = Number(valorEmpresa);
+    if (!Number.isFinite(valor) || valor <= 0 || valor >= grupo.valorTotal) {
+      setFeedback({ type: "error", msg: "Informe um pagamento pela empresa maior que zero e menor que o total." });
+      return;
+    }
+    const bloqueio = motivoBloqueioAprovacao(currentUser, grupo.despesaPrincipal.tecnico_id, profiles.find(p => p.id === grupo.despesaPrincipal.tecnico_id)?.perfil);
+    if (bloqueio) { setFeedback({ type: "error", msg: bloqueio }); return; }
     const supabase = createClient();
     if (!supabase) { setFeedback({ type: "error", msg: "Supabase não disponível" }); return; }
-
-    for (const parcela of grupo.parcelas) {
-      const { error } = await supabase
-        .from("despesas")
-        .update({
-          status_aprovacao: "AguardandoGestor",
-          status_erp: "Rascunho",
-          gestor_aprovador_id: null,
-          data_aprovacao: null,
-          justificativa_reprovacao: null,
-        })
-        .eq("id", parcela.id);
-
-      if (error) { setFeedback({ type: "error", msg: error.message }); return; }
-    }
-
-    await registrarAuditoria({
-      acao: "REVOKE",
-      entidade: "despesa",
-      entidadeId: grupo.chave,
-      usuarioId: currentUser?.id || "sistema",
-      detalhes: grupo.parcelado
-        ? `Grupo de ${grupo.numeroParcelas} parcelas revogado ao criador`
-        : "Despesa revogada ao criador para edição",
-    });
-
-    setRevogandoChave(null);
-    const msg = grupo.parcelado ? `${grupo.numeroParcelas} parcelas revogadas ao criador` : "Despesa revogada ao criador";
-    setFeedback({ type: "success", msg });
-    await mutate();
+    setSalvandoParcial(true);
+    try {
+      const { error } = await supabase.rpc("aprovar_despesa_parcial", { p_despesa_id: grupo.despesaPrincipal.id, p_valor_empresa: valor });
+      if (error) throw error;
+      setParcialChave(null);
+      setValorEmpresa("");
+      setFeedback({ type: "success", msg: "Aprovação parcial registrada com sucesso." });
+      await mutate();
+    } catch (error) {
+      setFeedback({ type: "error", msg: error instanceof Error ? error.message : "Não foi possível registrar a aprovação parcial." });
+    } finally { setSalvandoParcial(false); }
   };
+
 
   if (isLoading) {
     return (
@@ -347,6 +339,8 @@ export default function AprovacaoPageSupabase() {
         </div>
       )}
 
+      {isGestorOuAdmin && <DescontosFolha despesas={despesas} profiles={profiles} />}
+
       {/* Filtros */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
@@ -388,7 +382,7 @@ export default function AprovacaoPageSupabase() {
             <option value="todos">Todos os Status</option>
             <option value="AguardandoGestor">Aguardando Aprovação</option>
             <option value="AprovadoGestor">Aprovados</option>
-            <option value="Reprovado">Reprovados</option>
+            <option value="Reprovado">Devolvidos para ajuste</option>
           </select>
           <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
         </div>
@@ -414,6 +408,7 @@ export default function AprovacaoPageSupabase() {
             const status      = statusGeralConfig[sg];
             const isExpanded  = expandedId === grupo.chave;
             const isReprovando = reprovandoChave === grupo.chave;
+            const isParcial = parcialChave === grupo.chave;
 
             return (
               <div key={grupo.chave} className="bg-white rounded-xl border border-border shadow-sm overflow-hidden">
@@ -494,7 +489,7 @@ export default function AprovacaoPageSupabase() {
                           <div className="p-3 rounded-lg bg-destructive/5 border border-destructive/20 space-y-2">
                             <label className="text-sm font-medium text-foreground flex items-center gap-2">
                               <MessageSquare className="w-4 h-4" />
-                              Justificativa da Reprovação
+                              Motivo da devolução
                               {grupo.parcelado && (
                                 <span className="text-xs font-normal text-muted-foreground ml-1">
                                   (será aplicada às {grupo.numeroParcelas} parcelas)
@@ -504,7 +499,7 @@ export default function AprovacaoPageSupabase() {
                             <textarea
                               value={justificativa}
                               onChange={(e) => setJustificativa(e.target.value)}
-                              placeholder="Informe o motivo da reprovação..."
+                              placeholder="Informe o que precisa ser ajustado..."
                               rows={2}
                               className="w-full px-3 py-2 rounded-lg border border-input bg-white text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none"
                             />
@@ -519,23 +514,35 @@ export default function AprovacaoPageSupabase() {
                                 onClick={() => handleReprovar(grupo)}
                                 className="flex-1 py-2 rounded-lg bg-destructive text-white text-sm hover:bg-destructive/90 transition font-medium"
                               >
-                                Confirmar Reprovação
+                                Confirmar devolução
                               </button>
                             </div>
                           </div>
                         )}
 
+                        {isParcial && (
+                          <div className="p-3 rounded-lg bg-primary/5 border border-primary/20 space-y-2">
+                            <p className="text-sm">Valor total da despesa: <strong>{formatCurrency(grupo.valorTotal)}</strong></p>
+                            <label htmlFor={`valor-empresa-${grupo.chave}`} className="block text-sm font-medium">Pagamento pela empresa</label>
+                            <MoneyInput id={`valor-empresa-${grupo.chave}`} value={valorEmpresa} onValueChange={setValorEmpresa} className="w-full px-3 py-2 rounded-lg border border-input bg-white text-sm" />
+                            <p className="text-sm">Diferença para desconto em folha: <strong>{formatCurrency(Math.max(0, grupo.valorTotal - (Number(valorEmpresa) || 0)))}</strong></p>
+                            <p className="text-xs text-muted-foreground">O valor original será mantido na integração com o ERP. A diferença será registrada no mês desta aprovação.</p>
+                            <div className="flex gap-2"><button type="button" onClick={() => setParcialChave(null)} disabled={salvandoParcial} className="flex-1 py-2 rounded-lg border border-input text-sm">Cancelar</button><button type="button" onClick={() => handleAprovarParcial(grupo)} disabled={salvandoParcial} className="flex-1 py-2 rounded-lg bg-primary text-primary-foreground text-sm disabled:opacity-50">{salvandoParcial ? "Salvando..." : "Confirmar aprovação parcial"}</button></div>
+                          </div>
+                        )}
+
                         {/* Botões de ação */}
                         <div className="flex flex-wrap items-stretch gap-1.5 sm:gap-2">
-                          {d.status_aprovacao === "AguardandoGestor" && !isReprovando && (
+                          {d.status_aprovacao === "AguardandoGestor" && !isReprovando && !isParcial && (
                             <>
                               <button
                                 onClick={() => setReprovandoChave(grupo.chave)}
                                 className="flex flex-1 basis-0 min-w-0 items-center justify-center gap-1 px-1.5 py-2 sm:flex-none sm:basis-auto sm:gap-1.5 sm:px-3 sm:py-1.5 rounded-lg border border-destructive/30 text-destructive text-xs sm:text-sm hover:bg-destructive/10 transition"
                               >
                                 <XCircle className="hidden min-[380px]:block w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                                <span className="min-w-0">{grupo.parcelado ? `Reprovar ${grupo.numeroParcelas} Parcelas` : "Reprovar"}</span>
+                                <span className="min-w-0">{grupo.parcelado ? `Devolver ${grupo.numeroParcelas} parcelas para ajuste` : "Devolver para ajuste"}</span>
                               </button>
+                              <button type="button" onClick={() => { setParcialChave(grupo.chave); setValorEmpresa(""); }} disabled={!!motivoBloqueioAprovacao(currentUser, d.tecnico_id, funcionario?.perfil)} className="flex flex-1 basis-0 min-w-0 items-center justify-center px-3 py-2 rounded-lg border border-primary text-primary text-xs sm:text-sm disabled:opacity-40">Aprovar parcial</button>
                               <button
                                 onClick={() => handleAprovar(grupo)}
                                 disabled={!!motivoBloqueioAprovacao(currentUser, d.tecnico_id, funcionario?.perfil)}
@@ -547,34 +554,7 @@ export default function AprovacaoPageSupabase() {
                               </button>
                             </>
                           )}
-                          {/* Revogar — disponível para gestor/admin em qualquer status exceto Rascunho */}
-                          {isGestorOuAdmin && (d.status_aprovacao === "AguardandoGestor" || d.status_aprovacao === "AprovadoGestor" || d.status_aprovacao === "Reprovado") && !isReprovando && (
-                            revogandoChave === grupo.chave ? (
-                              <div className="flex w-full sm:w-auto flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-warning/10 border border-warning/30 text-sm">
-                                <span className="text-warning font-medium">Confirmar revogação?</span>
-                                <button
-                                  onClick={() => handleRevogar(grupo)}
-                                  className="px-2 py-0.5 rounded bg-warning text-white text-xs font-medium hover:opacity-90 transition"
-                                >
-                                  Sim
-                                </button>
-                                <button
-                                  onClick={() => setRevogandoChave(null)}
-                                  className="px-2 py-0.5 rounded border border-input text-xs text-muted-foreground hover:bg-muted transition"
-                                >
-                                  Não
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                onClick={() => setRevogandoChave(grupo.chave)}
-                                className="flex flex-1 basis-0 min-w-0 items-center justify-center gap-1 px-1.5 py-2 sm:flex-none sm:basis-auto sm:gap-1.5 sm:px-3 sm:py-1.5 rounded-lg border border-warning/30 text-warning text-xs sm:text-sm hover:bg-warning/10 transition"
-                              >
-                                <Undo2 className="hidden min-[380px]:block w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                                <span className="min-w-0">Revogar</span>
-                              </button>
-                            )
-                          )}
+
                         </div>
                       </div>
                     }

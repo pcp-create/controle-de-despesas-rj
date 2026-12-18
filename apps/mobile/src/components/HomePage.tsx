@@ -30,7 +30,7 @@ const status = (e: LocalRecord<Expense>) =>
         : "awaiting";
 const labels = {
   send: "Aguardando envio",
-  rejected: "Reprovada",
+  rejected: "Devolvida para ajuste",
   approved: "Aprovada",
   awaiting: "Aguardando aprovação",
 };
@@ -208,7 +208,7 @@ export default function HomePage({
           ["all", "Todas"],
           ["pending", "Pendentes"],
           ["approved", "Aprovadas"],
-          ["rejected", "Reprovadas"],
+          ["rejected", "Devolvidas"],
         ].map(([key, label]) => (
           <button
             key={key}
@@ -239,6 +239,7 @@ export default function HomePage({
                 {e.data.data_despesa.split("-").reverse().join("/")} ·{" "}
                 {e.data.cliente || "Sem cliente"}
               </p>
+              {e.data.valor_aprovado_empresa != null && <p className="home-rejection">Aprovação parcial: {money(Number(e.data.valor_desconto_funcionario || 0))} para desconto em folha.</p>}
               <div className="clean-expense-status">
                 <span className={`badge ${colors[state]}`}>
                   {labels[state]}

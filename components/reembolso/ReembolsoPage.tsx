@@ -5,6 +5,7 @@ import { useAppStore } from "@/lib/store";
 import { useDespesas, useTiposDespesa, useProfiles } from "@/lib/supabase/hooks";
 import { formatCurrency, formatDate } from "@/lib/helpers";
 import { uploadComprovante } from "@/lib/supabase/storage";
+import DescontosFolha from "@/components/despesas/DescontosFolha";
 import DespesaExpandida from "@/components/despesas/DespesaExpandida";
 import {
   Search,
@@ -443,6 +444,7 @@ export default function ReembolsoPage() {
       )}
 
       <div className="flex flex-col gap-4">
+        <DescontosFolha despesas={despesas} profiles={profiles} />
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
           <div>

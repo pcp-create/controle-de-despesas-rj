@@ -195,7 +195,7 @@ export default function MinhasDespesasPageSupabase({ onNova, onEditar, initialSt
             <option value="enviado">Enviado</option>
             <option value="aguardando_aprovacao">Aguardando Aprovação</option>
             <option value="aprovado">Aprovado</option>
-            <option value="reprovado">Reprovado</option>
+            <option value="reprovado">Devolvido para ajuste</option>
           </select>
           <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
         </div>
@@ -256,6 +256,7 @@ export default function MinhasDespesasPageSupabase({ onNova, onEditar, initialSt
                         </>
                       )}
                     </div>
+                    {d.valor_aprovado_empresa != null && <p className="mt-2 text-sm text-warning font-medium">Aprovação parcial: {formatCurrency(grupo.parcelas.reduce((total, p) => total + Number(p.valor_desconto_funcionario ?? 0), 0))} será considerado para desconto em folha.</p>}
                     {/* Linha 3: status + forma de pagamento */}
                     <div className="flex items-center gap-1.5 mt-2 flex-wrap">
                       <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full ${status.color}`}>
@@ -290,7 +291,7 @@ export default function MinhasDespesasPageSupabase({ onNova, onEditar, initialSt
                             {/* Aviso de reprovação — exibido quando há motivo salvo */}
                             {d.justificativa_reprovacao && (
                               <div className="w-full mb-1 px-3 py-2.5 rounded-lg bg-destructive/10 border border-destructive/30 text-sm text-destructive flex flex-col gap-0.5">
-                                <span className="font-semibold">Despesa reprovada — corrija antes de reenviar</span>
+                                <span className="font-semibold">Despesa devolvida — corrija antes de reenviar</span>
                                 <span className="text-destructive/80">Motivo: {d.justificativa_reprovacao}</span>
                               </div>
                             )}
