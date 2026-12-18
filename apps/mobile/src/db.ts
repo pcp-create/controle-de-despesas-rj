@@ -45,6 +45,8 @@ export async function saveExpense(
   database = db,
   resubmit = false,
 ) {
+  if (!resubmit && !payload.cliente?.trim()) throw new Error("Informe o cliente.");
+  if (!resubmit && (typeof payload.numero_os !== "string" || !payload.numero_os.trim())) throw new Error("Informe o número da OS.");
   if (photo) validateReceipt(photo);
   if (!Number.isFinite(payload.valor) || payload.valor <= 0)
     throw new Error("Informe um valor válido.");

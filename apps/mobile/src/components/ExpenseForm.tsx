@@ -195,6 +195,8 @@ export default function ExpenseForm({
     setBusy(true);
     setError("");
     try {
+      if (!editing && !String(form.cliente || "").trim()) throw new Error("Informe o cliente.");
+      if (!editing && !String(form.numero_os || "").trim()) throw new Error("Informe o número da OS.");
       if (!type) throw new Error("Selecione um tipo de despesa.");
       if (type.exige_comprovante && !photo && !editing?.comprovante_url)
         throw new Error("Anexe o comprovante.");
@@ -370,8 +372,8 @@ export default function ExpenseForm({
         </select>
       </label>
       <div className="grid">
-        {field("cliente", "Cliente")}
-        {field("numero_os", "Ordem de serviço")}
+        {field("cliente", "Cliente", "text", !editing)}
+        {field("numero_os", "Ordem de serviço", "text", !editing)}
       </div>
       {moneyField("valor", "Valor total (R$)")}
       <fieldset className="expense-date-time">

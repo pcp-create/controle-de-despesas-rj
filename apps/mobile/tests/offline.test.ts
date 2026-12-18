@@ -18,6 +18,7 @@ const expense = (): Expense => ({
   data_despesa: "2026-09-10",
   tipo_despesa_id: "type",
   cliente: "Cliente",
+  numero_os: "OS-123",
 });
 const baseTransport: Transport = {
   verifyOwner: async () => {},
@@ -26,6 +27,13 @@ const baseTransport: Transport = {
 };
 
 describe("queue durability and isolation", () => {
+  it("requires cliente and OS for new expenses without creating pending records", async () => {
+    const d = database();
+    await expect(saveExpense("A", { ...expense(), cliente: "  " }, undefined, d)).rejects.toThrow("Informe o cliente");
+    await expect(saveExpense("A", { ...expense(), numero_os: "  " }, undefined, d)).rejects.toThrow("Informe o número da OS");
+    expect(await d.operations.count()).toBe(0);
+    expect(await d.expenses.count()).toBe(0);
+  });
   it("keeps expense, binary receipt and operation after closing and reopening the database", async () => {
     const d = database();
     const payload = expense();

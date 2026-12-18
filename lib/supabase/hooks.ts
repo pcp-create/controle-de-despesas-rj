@@ -563,6 +563,8 @@ export function useDespesas(userId?: string, perfil?: string) {
   );
 
   const addDespesa = async (despesa: Omit<Despesa, "id" | "tecnico_id" | "created_at" | "updated_at" | "tipo_despesa" | "cartao" | "tecnico">) => {
+    if (!despesa.cliente?.trim()) return { error: "Informe o cliente" };
+    if (!despesa.numero_os?.trim()) return { error: "Informe o número da OS" };
     if (!userId) return { error: "Não autenticado" };
 
     const supabase = getSupabase();

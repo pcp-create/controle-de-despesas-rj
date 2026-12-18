@@ -232,6 +232,8 @@ export default function NovaDespesaPageSupabase({ onBack, editDespesa, onSalvarI
 
   const validate = () => {
     const errs: Record<string, string> = {};
+    if (!editDespesa && !form.cliente.trim()) errs.cliente = "Informe o cliente";
+    if (!editDespesa && !form.numeroOS.trim()) errs.numeroOS = "Informe o número da OS";
     if (!form.tipoDespesaId) errs.tipoDespesaId = "Selecione o tipo";
     if (pagamentoTipo === "cartao" && !form.cartaoId) errs.cartaoId = "Selecione o cartão";
     if (!form.documento) errs.documento = "Selecione o tipo de documento";
@@ -665,26 +667,32 @@ export default function NovaDespesaPageSupabase({ onBack, editDespesa, onSalvarI
 
           {/* Cliente */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium text-foreground">Cliente</label>
+            <label htmlFor="despesa-cliente" className="text-sm font-medium text-foreground">Cliente {!editDespesa && <span className="text-destructive">*</span>}</label>
             <input
               type="text"
+              id="despesa-cliente"
               value={form.cliente}
               onChange={(e) => setForm({ ...form, cliente: e.target.value })}
               placeholder="Nome do cliente"
+              aria-invalid={!!errors.cliente}
               className="px-3 py-2.5 rounded-lg border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             />
+            {errors.cliente && <span className="text-xs text-destructive">{errors.cliente}</span>}
           </div>
 
           {/* OS */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium text-foreground">Número da OS</label>
+            <label htmlFor="despesa-os" className="text-sm font-medium text-foreground">Número da OS {!editDespesa && <span className="text-destructive">*</span>}</label>
             <input
               type="text"
+              id="despesa-os"
               value={form.numeroOS}
               onChange={(e) => setForm({ ...form, numeroOS: e.target.value })}
               placeholder="OS-00000"
+              aria-invalid={!!errors.numeroOS}
               className="px-3 py-2.5 rounded-lg border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             />
+            {errors.numeroOS && <span className="text-xs text-destructive">{errors.numeroOS}</span>}
           </div>
 
           {/* Valor total */}
