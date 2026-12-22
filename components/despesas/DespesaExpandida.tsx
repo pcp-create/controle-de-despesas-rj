@@ -408,7 +408,7 @@ export default function DespesaExpandida({
           {d.status_aprovacao === "AprovadoGestor" && (
             <StatusChip
               ok
-              label={`Aprovado por ${gestor?.nome ?? "Gestor"}`}
+              label={gestor?.nome ? `Aprovado por ${gestor.nome}` : "Aprovador não identificado"}
               sub={fmt(d.data_aprovacao)}
             />
           )}

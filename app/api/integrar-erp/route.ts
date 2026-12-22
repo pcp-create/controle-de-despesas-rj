@@ -197,7 +197,7 @@ function montarResumoDespesa(
     `Valor: ${formatarValorBR(Number(despesa.valor || 0))}`,
     `Observação: ${valorTexto(despesa.observacao)}`,
     `Data aprovação: ${dataAprovacao}`,
-    `Aprovado por: ${aprovador?.nome || aprovador?.full_name || "Aprovação Automática"}`,
+    `Aprovado por: ${aprovador?.nome || aprovador?.full_name || "Não identificado"}`,
   ].join(" | ");
 
   if (despesa.pagamento_tipo === "cartao") {
