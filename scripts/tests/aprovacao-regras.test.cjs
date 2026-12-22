@@ -4,10 +4,11 @@ const fs=require('node:fs');
 const ts=require('typescript');
 const vm=require('node:vm');
 const mod={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/aprovacao-regras.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{exports:mod});
-test('no role can self-approve; manager expenses require another manager',()=>{
+test('no role can self-approve; manager expenses allow another manager or administrator',()=>{
  for(const perfil of ['gestor','administrador','financeiro'])assert.match(mod.motivoBloqueioAprovacao({id:'a',perfil},'a',perfil),/própria/);
  assert.equal(mod.motivoBloqueioAprovacao({id:'b',perfil:'gestor'},'a','gestor'),null);
- for(const perfil of ['administrador','financeiro'])assert.match(mod.motivoBloqueioAprovacao({id:'b',perfil},'a','gestor'),/outro gestor/);
+ assert.equal(mod.motivoBloqueioAprovacao({id:'b',perfil:'administrador'},'a','gestor'),null);
+ assert.match(mod.motivoBloqueioAprovacao({id:'b',perfil:'financeiro'},'a','gestor'),/outro gestor ou administrador/);
  assert.equal(mod.motivoBloqueioAprovacao({id:'b',perfil:'financeiro'},'a','tecnico'),null);
  assert.ok(mod.motivoBloqueioAprovacao({id:'b',perfil:'gestor',ativo:false},'a','tecnico'));
 });
