@@ -89,7 +89,9 @@ export default function ExpenseDetails({
           <X />
         </button>
       </div>
-      {d.valor_aprovado_empresa != null && <p className="notice" role="status">Aprovação parcial. Pagamento pela empresa: {Number(d.valor_aprovado_empresa).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}. Diferença para desconto em folha: {Number(d.valor_desconto_funcionario || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}.</p>}
+      {d.valor_aprovado_empresa != null && <p className="notice" role="status">Desconto do funcionário. Pagamento pela empresa: {Number(d.valor_aprovado_empresa).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}. Desconto para folha: {Number(d.valor_desconto_funcionario || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}.</p>}
+      {typeof d.comentario_desconto === "string" && d.comentario_desconto && <p className="notice">Comentário do desconto: {d.comentario_desconto}</p>}
+      {approved && typeof d.observacao_aprovacao === "string" && d.observacao_aprovacao && <p className="notice">Observação da aprovação: {d.observacao_aprovacao}</p>}
       <section>
         <h3>
           <Receipt size={18} />

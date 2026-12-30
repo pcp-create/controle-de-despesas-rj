@@ -48,6 +48,8 @@ export interface Despesa {
   valor: number;
   valor_aprovado_empresa?: number | null;
   valor_desconto_funcionario?: number | null;
+  comentario_desconto?: string | null;
+  observacao_aprovacao?: string | null;
   competencia_desconto?: string | null;
   documento: string | null;
   observacao: string | null;
@@ -870,6 +872,7 @@ export function useDespesas(userId?: string, perfil?: string) {
       updated_at: now,
       // Limpa o motivo de reprovação ao reenviar — o aviso não deve aparecer novamente
       justificativa_reprovacao: null,
+      observacao_aprovacao: null,
     };
 
     // Se a despesa pertence a um grupo de parcelas, atualiza TODAS as parcelas do grupo

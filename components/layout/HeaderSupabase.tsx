@@ -35,7 +35,7 @@ export default function HeaderSupabase({ onMenuClick, onAlterarSenha, totalPende
   }, [bellOpen]);
 
   const bellItems = [
-    { key: "minhas-despesas", icon: <Banknote className="w-4 h-4 text-warning" />, label: "Despesas com aprovação parcial", count: parciais },
+    { key: "minhas-despesas", icon: <Banknote className="w-4 h-4 text-warning" />, label: "Despesas com desconto do funcionário", count: parciais },
     {
       key: "aprovacao",
       icon: <CheckSquare className="w-4 h-4 text-warning" />,

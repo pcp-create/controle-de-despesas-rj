@@ -282,7 +282,7 @@ export default function DespesaExpandida({
         const itens = parcelas.length ? parcelas : [d];
         const empresa = itens.reduce((soma, item) => soma + Number(item.valor_aprovado_empresa ?? 0), 0);
         const desconto = itens.reduce((soma, item) => soma + Number(item.valor_desconto_funcionario ?? 0), 0);
-        return <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm"><strong>Aprovação parcial</strong><p>Pagamento pela empresa: {formatCurrency(empresa)}. Diferença para desconto em folha: {formatCurrency(desconto)}.</p></div>;
+        return <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm"><strong>Desconto do funcionário</strong><p>Pagamento pela empresa: {formatCurrency(empresa)}. Desconto para folha: {formatCurrency(desconto)}.</p>{d.comentario_desconto && <p className="mt-1 whitespace-pre-wrap">Comentário: {d.comentario_desconto}</p>}</div>;
       })()}
 
       {/* ── SEÇÃO 2: PAGAMENTO ─────────────────────────────────────── */}
@@ -412,6 +412,7 @@ export default function DespesaExpandida({
               sub={fmt(d.data_aprovacao)}
             />
           )}
+          {d.status_aprovacao === "AprovadoGestor" && d.observacao_aprovacao && <div className="col-span-full text-sm whitespace-pre-wrap"><span className="font-medium">Observação da aprovação: </span>{d.observacao_aprovacao}</div>}
           {d.status_aprovacao === "Reprovado" && (
             <div className="col-span-2 flex items-start gap-2 p-2.5 rounded-lg border bg-destructive/5 border-destructive/20 text-destructive text-xs">
               <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />

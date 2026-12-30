@@ -17,7 +17,7 @@ export default function DescontosFolha({ despesas, profiles }: { despesas: Despe
   function exportar() {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(linhas.map(([id, valor]) => ({ Funcionário: nome(id), "ID do funcionário": id, "Diferença para desconto": Math.round(valor * 100) / 100 }))), "Resumo");
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(itens.map(d => ({ Funcionário: nome(d.tecnico_id), "ID do funcionário": d.tecnico_id, "ID da despesa": d.id, Cliente: d.cliente, OS: d.numero_os, Parcela: d.parcela_atual, "Valor original": Number(d.valor), "Pagamento pela empresa": Number(d.valor_aprovado_empresa), "Diferença para desconto": Number(d.valor_desconto_funcionario) }))), "Detalhes");
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(itens.map(d => ({ Funcionário: nome(d.tecnico_id), "ID do funcionário": d.tecnico_id, "ID da despesa": d.id, Cliente: d.cliente, OS: d.numero_os, Parcela: d.parcela_atual, "Valor original": Number(d.valor), "Pagamento pela empresa": Number(d.valor_aprovado_empresa), "Diferença para desconto": Number(d.valor_desconto_funcionario), "Comentário do desconto": d.comentario_desconto ?? "" }))), "Detalhes");
     XLSX.writeFile(workbook, `descontos-folha-${competencia}.xlsx`);
   }
   return <details className="rounded-xl border border-border bg-white p-4">
@@ -28,6 +28,6 @@ export default function DescontosFolha({ despesas, profiles }: { despesas: Despe
       {linhas.length > 0 && <button type="button" onClick={exportar} className="rounded-lg border border-input px-3 py-2 text-sm">Exportar planilha</button>}
     </div>
     <p className="mt-2 text-xs text-muted-foreground">Valores para conferência e lançamento em folha; o desconto não é executado automaticamente.</p>
-    {linhas.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">Nenhuma aprovação parcial neste mês.</p> : <div className="mt-3 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left"><th>Funcionário</th><th className="text-right">Diferença para desconto</th></tr></thead><tbody>{linhas.map(([id, valor]) => <tr key={id} className="border-t border-border"><td className="py-2">{nome(id)}</td><td className="text-right">{formatCurrency(valor)}</td></tr>)}</tbody></table></div>}
+    {linhas.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">Nenhum desconto neste mês.</p> : <div className="mt-3 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left"><th>Funcionário</th><th className="text-right">Diferença para desconto</th></tr></thead><tbody>{linhas.map(([id, valor]) => <tr key={id} className="border-t border-border"><td className="py-2">{nome(id)}</td><td className="text-right">{formatCurrency(valor)}</td></tr>)}</tbody></table></div>}
   </details>;
 }

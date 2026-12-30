@@ -85,7 +85,10 @@ export default function AprovacaoPageSupabase() {
   const [reprovandoChave, setReprovandoChave] = useState<string | null>(null);
   const [justificativa, setJustificativa] = useState("");
   const [parcialChave, setParcialChave] = useState<string | null>(null);
-  const [valorEmpresa, setValorEmpresa] = useState("");
+  const [valorDesconto, setValorDesconto] = useState("");
+  const [comentarioDesconto, setComentarioDesconto] = useState("");
+  const [aprovacaoChave, setAprovacaoChave] = useState<string | null>(null);
+  const [observacaoAprovacao, setObservacaoAprovacao] = useState("");
   const [salvandoParcial, setSalvandoParcial] = useState(false);
 
   const aprovacoesEmAndamento = useRef(new Set<string>());
@@ -168,7 +171,7 @@ export default function AprovacaoPageSupabase() {
   const pendentes = grupos.filter((g) => g.despesaPrincipal.status_aprovacao === "AguardandoGestor").length;
 
   // Retira o grupo da fila imediatamente; cada gravação segue independente das demais.
-  const handleAprovar = async (grupo: GrupoDespesa) => {
+  const handleAprovar = async (grupo: GrupoDespesa, observacao = "") => {
     if (!currentUser || aprovacoesEmAndamento.current.has(grupo.chave)) return;
     const bloqueio = grupo.parcelas.map(p => motivoBloqueioAprovacao(currentUser, p.tecnico_id, profiles.find(u => u.id === p.tecnico_id)?.perfil)).find(Boolean);
     if (bloqueio) { setFeedback({ type: "error", msg: bloqueio }); return; }
@@ -185,6 +188,7 @@ export default function AprovacaoPageSupabase() {
       status_erp: "AprovadoGestorERPAtualizado" as const,
       gestor_aprovador_id: currentUser.id,
       data_aprovacao: new Date().toISOString(),
+      observacao_aprovacao: observacao.trim() || null,
     };
 
     try {
@@ -223,8 +227,8 @@ export default function AprovacaoPageSupabase() {
       acao: "APPROVE", entidade: "despesa", entidadeId: grupo.chave,
       usuarioId: currentUser.id,
       detalhes: grupo.parcelado
-        ? `Grupo de ${grupo.numeroParcelas} parcelas aprovado pelo gestor`
-        : "Despesa aprovada pelo gestor",
+        ? `Grupo de ${grupo.numeroParcelas} parcelas aprovado pelo gestor${observacao.trim() ? `; observação: ${observacao.trim()}` : ""}`
+        : `Despesa aprovada pelo gestor${observacao.trim() ? `; observação: ${observacao.trim()}` : ""}`,
     }).catch(console.error);
   };
 
@@ -273,11 +277,11 @@ export default function AprovacaoPageSupabase() {
     await mutate();
   };
 
-  const handleAprovarParcial = async (grupo: GrupoDespesa) => {
+  const handleDescontarFuncionario = async (grupo: GrupoDespesa) => {
     if (salvandoParcial) return;
-    const valor = Number(valorEmpresa);
-    if (!Number.isFinite(valor) || valor <= 0 || valor >= grupo.valorTotal) {
-      setFeedback({ type: "error", msg: "Informe um pagamento pela empresa maior que zero e menor que o total." });
+    const valor = Number(valorDesconto);
+    if (!valorDesconto || !Number.isFinite(valor) || valor <= 0 || Math.round(valor * 100) > Math.round(grupo.valorTotal * 100)) {
+      setFeedback({ type: "error", msg: "Informe um desconto maior que zero e no máximo igual ao total da despesa." });
       return;
     }
     const bloqueio = motivoBloqueioAprovacao(currentUser, grupo.despesaPrincipal.tecnico_id, profiles.find(p => p.id === grupo.despesaPrincipal.tecnico_id)?.perfil);
@@ -286,14 +290,15 @@ export default function AprovacaoPageSupabase() {
     if (!supabase) { setFeedback({ type: "error", msg: "Supabase não disponível" }); return; }
     setSalvandoParcial(true);
     try {
-      const { error } = await supabase.rpc("aprovar_despesa_parcial", { p_despesa_id: grupo.despesaPrincipal.id, p_valor_empresa: valor });
+      const { error } = await supabase.rpc("descontar_funcionario_despesa", { p_despesa_id: grupo.despesaPrincipal.id, p_valor_desconto: valor, p_comentario: comentarioDesconto.trim() || null });
       if (error) throw error;
       setParcialChave(null);
-      setValorEmpresa("");
-      setFeedback({ type: "success", msg: "Aprovação parcial registrada com sucesso." });
+      setValorDesconto("");
+      setComentarioDesconto("");
+      setFeedback({ type: "success", msg: "Desconto do funcionário registrado com sucesso." });
       await mutate();
     } catch (error) {
-      setFeedback({ type: "error", msg: error instanceof Error ? error.message : "Não foi possível registrar a aprovação parcial." });
+      setFeedback({ type: "error", msg: error && typeof error === "object" && "message" in error && typeof error.message === "string" ? error.message : "Não foi possível registrar o desconto do funcionário." });
     } finally { setSalvandoParcial(false); }
   };
 
@@ -409,6 +414,7 @@ export default function AprovacaoPageSupabase() {
             const isExpanded  = expandedId === grupo.chave;
             const isReprovando = reprovandoChave === grupo.chave;
             const isParcial = parcialChave === grupo.chave;
+            const isAprovandoComObservacao = aprovacaoChave === grupo.chave;
 
             return (
               <div key={grupo.chave} className="bg-white rounded-xl border border-border shadow-sm overflow-hidden">
@@ -523,17 +529,28 @@ export default function AprovacaoPageSupabase() {
                         {isParcial && (
                           <div className="p-3 rounded-lg bg-primary/5 border border-primary/20 space-y-2">
                             <p className="text-sm">Valor total da despesa: <strong>{formatCurrency(grupo.valorTotal)}</strong></p>
-                            <label htmlFor={`valor-empresa-${grupo.chave}`} className="block text-sm font-medium">Pagamento pela empresa</label>
-                            <MoneyInput id={`valor-empresa-${grupo.chave}`} value={valorEmpresa} onValueChange={setValorEmpresa} className="w-full px-3 py-2 rounded-lg border border-input bg-white text-sm" />
-                            <p className="text-sm">Diferença para desconto em folha: <strong>{formatCurrency(Math.max(0, grupo.valorTotal - (Number(valorEmpresa) || 0)))}</strong></p>
-                            <p className="text-xs text-muted-foreground">O valor original será mantido na integração com o ERP. A diferença será registrada no mês desta aprovação.</p>
-                            <div className="flex gap-2"><button type="button" onClick={() => setParcialChave(null)} disabled={salvandoParcial} className="flex-1 py-2 rounded-lg border border-input text-sm">Cancelar</button><button type="button" onClick={() => handleAprovarParcial(grupo)} disabled={salvandoParcial} className="flex-1 py-2 rounded-lg bg-primary text-primary-foreground text-sm disabled:opacity-50">{salvandoParcial ? "Salvando..." : "Confirmar aprovação parcial"}</button></div>
+                            <label htmlFor={`valor-desconto-${grupo.chave}`} className="block text-sm font-medium">Valor a descontar do funcionário</label>
+                            <MoneyInput id={`valor-desconto-${grupo.chave}`} value={valorDesconto} onValueChange={setValorDesconto} className="w-full px-3 py-2 rounded-lg border border-input bg-white text-sm" />
+                            <label htmlFor={`comentario-desconto-${grupo.chave}`} className="block text-sm font-medium">Comentário sobre o desconto (opcional)</label>
+                            <textarea id={`comentario-desconto-${grupo.chave}`} value={comentarioDesconto} onChange={e => setComentarioDesconto(e.target.value)} maxLength={2000} rows={2} placeholder="Informe o motivo do desconto" className="w-full px-3 py-2 rounded-lg border border-input bg-white text-sm" />
+                            <p className="text-sm">Pagamento pela empresa: <strong>{formatCurrency(Math.max(0, (Math.round(grupo.valorTotal * 100) - Math.round((Number(valorDesconto) || 0) * 100)) / 100))}</strong></p>
+                            <p className="text-xs text-muted-foreground">O valor original será mantido na integração com o ERP. O desconto será registrado para a folha no mês desta aprovação.</p>
+                            <div className="flex gap-2"><button type="button" onClick={() => setParcialChave(null)} disabled={salvandoParcial} className="flex-1 py-2 rounded-lg border border-input text-sm">Cancelar</button><button type="button" onClick={() => handleDescontarFuncionario(grupo)} disabled={salvandoParcial} className="flex-1 py-2 rounded-lg bg-primary text-primary-foreground text-sm disabled:opacity-50">{salvandoParcial ? "Salvando..." : "Confirmar desconto"}</button></div>
+                          </div>
+                        )}
+
+                        {isAprovandoComObservacao && (
+                          <div className="p-3 rounded-lg bg-success/5 border border-success/20 space-y-2">
+                            <label htmlFor={`observacao-aprovacao-${grupo.chave}`} className="block text-sm font-medium">Observação da aprovação (opcional)</label>
+                            <textarea id={`observacao-aprovacao-${grupo.chave}`} value={observacaoAprovacao} onChange={e => setObservacaoAprovacao(e.target.value)} maxLength={2000} rows={2} placeholder="Informe a justificativa da aprovação" className="w-full px-3 py-2 rounded-lg border border-input bg-white text-sm" />
+                            <p className="text-xs text-muted-foreground">A observação ficará disponível para o funcionário.</p>
+                            <div className="flex gap-2"><button type="button" onClick={() => { setAprovacaoChave(null); setObservacaoAprovacao(""); }} className="flex-1 py-2 rounded-lg border border-input text-sm">Cancelar</button><button type="button" onClick={() => { void handleAprovar(grupo, observacaoAprovacao); setAprovacaoChave(null); setObservacaoAprovacao(""); }} className="flex-1 py-2 rounded-lg bg-success text-white text-sm">Confirmar aprovação</button></div>
                           </div>
                         )}
 
                         {/* Botões de ação */}
                         <div className="flex flex-wrap items-stretch gap-1.5 sm:gap-2">
-                          {d.status_aprovacao === "AguardandoGestor" && !isReprovando && !isParcial && (
+                          {d.status_aprovacao === "AguardandoGestor" && !isReprovando && !isParcial && !isAprovandoComObservacao && (
                             <>
                               <button
                                 onClick={() => setReprovandoChave(grupo.chave)}
@@ -542,9 +559,9 @@ export default function AprovacaoPageSupabase() {
                                 <XCircle className="hidden min-[380px]:block w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                                 <span className="min-w-0">{grupo.parcelado ? `Devolver ${grupo.numeroParcelas} parcelas para ajuste` : "Devolver para ajuste"}</span>
                               </button>
-                              <button type="button" onClick={() => { setParcialChave(grupo.chave); setValorEmpresa(""); }} disabled={!!motivoBloqueioAprovacao(currentUser, d.tecnico_id, funcionario?.perfil)} className="flex flex-1 basis-0 min-w-0 items-center justify-center px-3 py-2 rounded-lg border border-primary text-primary text-xs sm:text-sm disabled:opacity-40">Aprovar parcial</button>
+                              <button type="button" onClick={() => { setParcialChave(grupo.chave); setValorDesconto(""); setComentarioDesconto(""); }} disabled={!!motivoBloqueioAprovacao(currentUser, d.tecnico_id, funcionario?.perfil)} className="flex flex-1 basis-0 min-w-0 items-center justify-center px-3 py-2 rounded-lg border border-primary text-primary text-xs sm:text-sm disabled:opacity-40">Descontar funcionário</button>
                               <button
-                                onClick={() => handleAprovar(grupo)}
+                                onClick={() => { setAprovacaoChave(grupo.chave); setObservacaoAprovacao(""); }}
                                 disabled={!!motivoBloqueioAprovacao(currentUser, d.tecnico_id, funcionario?.perfil)}
                                 title={motivoBloqueioAprovacao(currentUser, d.tecnico_id, funcionario?.perfil) ?? undefined}
                                 className="flex flex-1 basis-0 min-w-0 items-center justify-center gap-1 px-1.5 py-2 sm:flex-none sm:basis-auto sm:gap-1.5 sm:px-3 sm:py-1.5 rounded-lg bg-success text-white text-xs sm:text-sm hover:bg-success/90 transition font-medium disabled:opacity-40 disabled:cursor-not-allowed"

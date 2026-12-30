@@ -71,3 +71,10 @@ test('zero updated rows is not reported as approval success', async () => {
   assert.equal(s.states.pending.size, 0);
   assert.equal(s.audits(), 0);
 });
+test('sends the approval observation with the decision', async () => {
+  const s = setup();
+  const result = s.approve(group('a',['a1']), '  Justificativa  ');
+  assert.equal(s.requests[0].fields.observacao_aprovacao, 'Justificativa');
+  s.requests[0].resolve({data:[{id:'a1'}], error:null});
+  await result;
+});

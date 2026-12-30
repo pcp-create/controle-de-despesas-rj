@@ -239,7 +239,9 @@ export default function HomePage({
                 {e.data.data_despesa.split("-").reverse().join("/")} ·{" "}
                 {e.data.cliente || "Sem cliente"}
               </p>
-              {e.data.valor_aprovado_empresa != null && <p className="home-rejection">Aprovação parcial: {money(Number(e.data.valor_desconto_funcionario || 0))} para desconto em folha.</p>}
+              {e.data.valor_aprovado_empresa != null && <p className="home-rejection">Desconto do funcionário: {money(Number(e.data.valor_desconto_funcionario || 0))} para desconto em folha.</p>}
+              {typeof e.data.comentario_desconto === "string" && e.data.comentario_desconto && <p className="home-rejection">Comentário do desconto: {e.data.comentario_desconto}</p>}
+              {e.data.status_aprovacao === "AprovadoGestor" && typeof e.data.observacao_aprovacao === "string" && e.data.observacao_aprovacao && <p>Observação da aprovação: {e.data.observacao_aprovacao}</p>}
               <div className="clean-expense-status">
                 <span className={`badge ${colors[state]}`}>
                   {labels[state]}

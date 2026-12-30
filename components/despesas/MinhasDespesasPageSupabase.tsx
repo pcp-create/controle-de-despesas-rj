@@ -256,7 +256,9 @@ export default function MinhasDespesasPageSupabase({ onNova, onEditar, initialSt
                         </>
                       )}
                     </div>
-                    {d.valor_aprovado_empresa != null && <p className="mt-2 text-sm text-warning font-medium">Aprovação parcial: {formatCurrency(grupo.parcelas.reduce((total, p) => total + Number(p.valor_desconto_funcionario ?? 0), 0))} será considerado para desconto em folha.</p>}
+                    {d.valor_aprovado_empresa != null && <p className="mt-2 text-sm text-warning font-medium">Desconto do funcionário: {formatCurrency(grupo.parcelas.reduce((total, p) => total + Number(p.valor_desconto_funcionario ?? 0), 0))} será considerado para desconto em folha.</p>}
+                    {d.comentario_desconto && <p className="mt-1 text-sm whitespace-pre-wrap">Comentário do desconto: {d.comentario_desconto}</p>}
+                    {d.status_aprovacao === "AprovadoGestor" && d.observacao_aprovacao && <p className="mt-1 text-sm whitespace-pre-wrap">Observação da aprovação: {d.observacao_aprovacao}</p>}
                     {/* Linha 3: status + forma de pagamento */}
                     <div className="flex items-center gap-1.5 mt-2 flex-wrap">
                       <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full ${status.color}`}>
